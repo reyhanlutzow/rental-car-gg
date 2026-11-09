@@ -161,9 +161,25 @@ export interface ServiceOfficeLocation {
   lng: number;
 }
 
+export type ServiceSubCategory =
+  | 'lepas-kunci'
+  | 'plus-driver'
+  | 'bandara-wisata'
+  | 'corporate-logistik';
+
+export interface HeroStatItem {
+  id: string;
+  valueText: string;
+  labelId: string;
+  labelEn: string;
+  accentColor: 'red' | 'white' | 'emerald';
+  bindToLiveFleet?: boolean;
+}
+
 export interface ServiceItem {
   id: string;
   segment: 'corporate' | 'personal' | 'both';
+  subCategory?: ServiceSubCategory;
   numberIndex: string;
   title: string;
   titleId?: string;

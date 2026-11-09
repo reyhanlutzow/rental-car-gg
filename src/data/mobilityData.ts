@@ -1,6 +1,7 @@
 import {
   CompanyProfile,
   ContactInformation,
+  HeroStatItem,
   IndorentFleetCluster,
   NewsArticle,
   PartnerRecord,
@@ -14,33 +15,33 @@ import {
   VisitorLogEntry,
 } from '../types/mobility';
 
-import logoAsset from '../assets/images/Logo.jpg';
-import vehicleGg0Asset from '../assets/images/VehicleGG.jpg';
-import vehicleGg1Asset from '../assets/images/VehicleGG-1.jpg';
-import vehicleGg2Asset from '../assets/images/VehicleGG-2.jpg';
-import vehicleGg3Asset from '../assets/images/VehicleGG-3.jpg';
-import vehicleGg4Asset from '../assets/images/VehicleGG-4.jpg';
-import vehicleGg5Asset from '../assets/images/VehicleGG-5.jpg';
-import vehicleGg6Asset from '../assets/images/VehicleGG-6.jpg';
-import vehicleGg7Asset from '../assets/images/VehicleGG-7.jpg';
-import vehicleGg8Asset from '../assets/images/VehicleGG-8.jpg';
-import vehicleGg9Asset from '../assets/images/VehicleGG-9.jpg';
-import vehicleGg10Asset from '../assets/images/VehicleGG-10.jpg';
-import vehicleGg11Asset from '../assets/images/VehicleGG-11.jpg';
-import vehicleGg12Asset from '../assets/images/VehicleGG-12.jpg';
-import vehicleGg13Asset from '../assets/images/VehicleGG-13.jpg';
-import vehicleGg14Asset from '../assets/images/VehicleGG-14.jpg';
-import vehicleGg15Asset from '../assets/images/VehicleGG-15.jpg';
-import vehicleGg16Asset from '../assets/images/VehicleGG-16.jpg';
-import vehicleGg17Asset from '../assets/images/VehicleGG-17.jpg';
-import vehicleGg18Asset from '../assets/images/VehicleGG-18.jpg';
-import vehicleGg19Asset from '../assets/images/VehicleGG-19.jpg';
-import vehicleGg20Asset from '../assets/images/VehicleGG-20.jpg';
-import vehicleGg21Asset from '../assets/images/VehicleGG-21.jpg';
-import vehicleGg22Asset from '../assets/images/VehicleGG-22.jpg';
-import vehicleGg23Asset from '../assets/images/VehicleGG-23.jpg';
-import vehicleGg24Asset from '../assets/images/VehicleGG-24.jpg';
-import heroExecutiveFallbackAsset from '../assets/images/hero_executive_fleet_1794130641710.jpg';
+const logoAsset = new URL('../assets/images/Logo.jpg', import.meta.url).href;
+const vehicleGg0Asset = new URL('../assets/images/VehicleGG.jpg', import.meta.url).href;
+const vehicleGg1Asset = new URL('../assets/images/VehicleGG-1.jpg', import.meta.url).href;
+const vehicleGg2Asset = new URL('../assets/images/VehicleGG-2.jpg', import.meta.url).href;
+const vehicleGg3Asset = new URL('../assets/images/VehicleGG-3.jpg', import.meta.url).href;
+const vehicleGg4Asset = new URL('../assets/images/VehicleGG-4.jpg', import.meta.url).href;
+const vehicleGg5Asset = new URL('../assets/images/VehicleGG-5.jpg', import.meta.url).href;
+const vehicleGg6Asset = new URL('../assets/images/VehicleGG-6.jpg', import.meta.url).href;
+const vehicleGg7Asset = new URL('../assets/images/VehicleGG-7.jpg', import.meta.url).href;
+const vehicleGg8Asset = new URL('../assets/images/VehicleGG-8.jpg', import.meta.url).href;
+const vehicleGg9Asset = new URL('../assets/images/VehicleGG-9.jpg', import.meta.url).href;
+const vehicleGg10Asset = new URL('../assets/images/VehicleGG-10.jpg', import.meta.url).href;
+const vehicleGg11Asset = new URL('../assets/images/VehicleGG-11.jpg', import.meta.url).href;
+const vehicleGg12Asset = new URL('../assets/images/VehicleGG-12.jpg', import.meta.url).href;
+const vehicleGg13Asset = new URL('../assets/images/VehicleGG-13.jpg', import.meta.url).href;
+const vehicleGg14Asset = new URL('../assets/images/VehicleGG-14.jpg', import.meta.url).href;
+const vehicleGg15Asset = new URL('../assets/images/VehicleGG-15.jpg', import.meta.url).href;
+const vehicleGg16Asset = new URL('../assets/images/VehicleGG-16.jpg', import.meta.url).href;
+const vehicleGg17Asset = new URL('../assets/images/VehicleGG-17.jpg', import.meta.url).href;
+const vehicleGg18Asset = new URL('../assets/images/VehicleGG-18.jpg', import.meta.url).href;
+const vehicleGg19Asset = new URL('../assets/images/VehicleGG-19.jpg', import.meta.url).href;
+const vehicleGg20Asset = new URL('../assets/images/VehicleGG-20.jpg', import.meta.url).href;
+const vehicleGg21Asset = new URL('../assets/images/VehicleGG-21.jpg', import.meta.url).href;
+const vehicleGg22Asset = new URL('../assets/images/VehicleGG-22.jpg', import.meta.url).href;
+const vehicleGg23Asset = new URL('../assets/images/VehicleGG-23.jpg', import.meta.url).href;
+const vehicleGg24Asset = new URL('../assets/images/VehicleGG-24.jpg', import.meta.url).href;
+const heroExecutiveFallbackAsset = new URL('../assets/images/hero_executive_fleet_1794130641710.jpg', import.meta.url).href;
 
 export const GOLDEN_GEMILANG_LOGO: string = logoAsset;
 
@@ -1437,10 +1438,62 @@ export const SERVICE_OFFICE_LOCATIONS: ServiceOfficeLocation[] = [
   },
 ];
 
+export const INITIAL_HERO_STATS: HeroStatItem[] = [
+  {
+    id: 'HS-01',
+    valueText: 'Est. 2023',
+    labelId: 'PT. Golden Gemilang Transindo',
+    labelEn: 'PT. Golden Gemilang Transindo',
+    accentColor: 'red',
+    bindToLiveFleet: false,
+  },
+  {
+    id: 'HS-02',
+    valueText: '33 Tipe',
+    labelId: '148 Ready / 191 Total Unit',
+    labelEn: '148 Ready / 191 Total Units',
+    accentColor: 'white',
+    bindToLiveFleet: true,
+  },
+  {
+    id: 'HS-03',
+    valueText: '425rb',
+    labelId: 'Harga Mulai Per Hari/Tanggal',
+    labelEn: 'Starting Daily Rate',
+    accentColor: 'red',
+    bindToLiveFleet: false,
+  },
+  {
+    id: 'HS-04',
+    valueText: 'Blok F8/12A',
+    labelId: 'Kantor Panorama Bekasi Residence',
+    labelEn: 'Office at Panorama Bekasi Residence',
+    accentColor: 'white',
+    bindToLiveFleet: false,
+  },
+  {
+    id: 'HS-05',
+    valueText: 'Blok E7/1',
+    labelId: 'Garasi Utama Tambun Utara 17511',
+    labelEn: 'Main Garage Tambun Utara 17511',
+    accentColor: 'white',
+    bindToLiveFleet: false,
+  },
+  {
+    id: 'HS-06',
+    valueText: '24 Jam',
+    labelId: 'Layanan Lepas Kunci, +Supir & Bandara',
+    labelEn: 'Self-Drive, +Driver & Airport Service',
+    accentColor: 'red',
+    bindToLiveFleet: false,
+  },
+];
+
 export const SERVICES_DATA: ServiceItem[] = [
   {
     id: 'srv-pers-selfdrive',
     segment: 'personal',
+    subCategory: 'lepas-kunci',
     numberIndex: '01',
     title: 'Sewa Mobil Lepas Kunci (Self-Drive)',
     shortDescription:
@@ -1462,6 +1515,7 @@ export const SERVICES_DATA: ServiceItem[] = [
   {
     id: 'srv-pers-withdriver',
     segment: 'personal',
+    subCategory: 'plus-driver',
     numberIndex: '02',
     title: 'Sewa Mobil dengan Supir (Plus Driver)',
     shortDescription:
@@ -1483,6 +1537,7 @@ export const SERVICES_DATA: ServiceItem[] = [
   {
     id: 'srv-pers-airport',
     segment: 'personal',
+    subCategory: 'bandara-wisata',
     numberIndex: '03',
     title: 'Antar Jemput PP Bandara (Airport Transfer)',
     shortDescription:
@@ -1504,6 +1559,7 @@ export const SERVICES_DATA: ServiceItem[] = [
   {
     id: 'srv-pers-tour',
     segment: 'personal',
+    subCategory: 'bandara-wisata',
     numberIndex: '04',
     title: 'Rental Mobil Khusus Wisata & Keluarga',
     shortDescription:
@@ -1525,6 +1581,7 @@ export const SERVICES_DATA: ServiceItem[] = [
   {
     id: 'srv-corp-fleet',
     segment: 'corporate',
+    subCategory: 'corporate-logistik',
     numberIndex: '01',
     title: 'Sewa Harian, Mingguan, Bulanan & Kontrak Corporate',
     shortDescription:
@@ -1546,6 +1603,7 @@ export const SERVICES_DATA: ServiceItem[] = [
   {
     id: 'srv-corp-luxury',
     segment: 'corporate',
+    subCategory: 'plus-driver',
     numberIndex: '02',
     title: 'Rental Mobil Mewah & VIP Eksekutif',
     shortDescription:
@@ -1567,6 +1625,7 @@ export const SERVICES_DATA: ServiceItem[] = [
   {
     id: 'srv-corp-logistics',
     segment: 'corporate',
+    subCategory: 'corporate-logistik',
     numberIndex: '03',
     title: 'Rental Mobil Komersil, Operasional & Logistik',
     shortDescription:

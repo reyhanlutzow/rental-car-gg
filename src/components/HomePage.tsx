@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
-  ShieldCheck,
   CarFront,
   Wrench,
   Clock,
-  RefreshCw,
   MapPin,
   Phone,
   Sparkles,
@@ -16,19 +14,26 @@ import {
   Plane,
   Users,
   Building2,
+  Search,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
-  IndorentFleetCluster,
+  HeroStatItem,
   Language,
   NewsArticle,
   PageRoute,
+  PartnerRecord,
+  ServiceItem,
+  TransmissionType,
   VehicleModel,
   VehicleUnit,
 } from '../types/mobility';
 import {
   CONTACT_INFORMATION,
-  GENERATED_IMAGES,
   GOLDEN_GEMILANG_LOGO,
+  INITIAL_HERO_STATS,
   INITIAL_PARTNER_RECORDS,
   SERVICES_DATA,
   SERVICE_OFFICE_LOCATIONS,
@@ -38,7 +43,6 @@ import {
   computeModelInventorySummary,
   formatCurrencyIdr,
   getVehicleDailyIdr,
-  getVehicleMonthlyIdr,
   getVehiclePrimaryImage,
 } from '../utils/fleetLogic';
 
@@ -46,23 +50,108 @@ interface HomePageProps {
   vehicles: VehicleModel[];
   units: VehicleUnit[];
   newsArticles: NewsArticle[];
+  heroStats?: HeroStatItem[];
+  services?: ServiceItem[];
+  partners?: PartnerRecord[];
   lang: Language;
   onNavigate: (page: PageRoute) => void;
   onSelectVehicle: (vehicleId: string) => void;
   onInquireContext: (tab: 'corporate' | 'personal', preferredVehicle?: string) => void;
 }
 
+/**
+ * Animates numeric segments inside a stat string (e.g. "Est. 2023", "33 Tipe", "425rb", "24 Jam",
+ * "148 Ready / 191 Total Unit") while preserving alphanumeric block codes like "Blok F8/12A" or "Blok E7/1".
+ */
+const AnimatedCounterText: React.FC<{ text: string; durationMs?: number }> = ({
+  text,
+  durationMs = 1100,
+}) => {
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    let startTime: number | null = null;
+    let animationFrameId: number;
+
+    const step = (timestamp: number) => {
+      if (!startTime) startTime = timestamp;
+      const elapsed = timestamp - startTime;
+      const t = Math.min(1, elapsed / durationMs);
+      // Cubic ease-out for smooth deceleration
+      const eased = 1 - Math.pow(1 - t, 3);
+      setProgress(eased);
+      if (t < 1) {
+        animationFrameId = window.requestAnimationFrame(step);
+      }
+    };
+
+    animationFrameId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(animationFrameId);
+  }, [text, durationMs]);
+
+  // Tokenize string and animate numbers that are not part of a block/lot code (like F8/12A or E7/1)
+  const animatedResult = text.replace(
+    /(^|[^A-Za-z0-9/])(\d+)(?![A-Za-z0-9/]|\/\d)/g,
+    (fullMatch, prefix: string, numStr: string, offset: number) => {
+      // Also allow "425rb" or "450rb" where "rb" is currency suffix
+      const targetNum = parseInt(numStr, 10);
+      if (Number.isNaN(targetNum)) return fullMatch;
+      // Avoid animating postal codes of 5 digits if desired, or animate them smoothly
+      if (numStr.length === 5 && offset > 10) return fullMatch;
+      const currentVal = Math.round(targetNum * progress);
+      return `${prefix}${currentVal}`;
+    }
+  );
+
+  // Also handle "<number>rb" or "<number>jt" patterns specifically (e.g., "425rb")
+  const finalResult = animatedResult.replace(
+    /\b(\d+)(rb|jt)\b/gi,
+    (_match, numStr: string, suffix: string) => {
+      const targetNum = parseInt(numStr, 10);
+      if (Number.isNaN(targetNum)) return _match;
+      const currentVal = Math.round(targetNum * progress);
+      return `${currentVal}${suffix}`;
+    }
+  );
+
+  return <>{finalResult}</>;
+};
+
+type SimpleCatalogCategory =
+  | 'all'
+  | '2-baris'
+  | '3-baris-mpv'
+  | 'suv'
+  | 'family-driver';
+
+type ServiceSubFilter =
+  | 'all'
+  | 'lepas-kunci'
+  | 'plus-driver'
+  | 'bandara-wisata'
+  | 'corporate-logistik'
+  | 'portfolio';
+
 export const HomePage: React.FC<HomePageProps> = ({
   vehicles,
   units,
   newsArticles,
+  heroStats = INITIAL_HERO_STATS,
+  services = SERVICES_DATA,
+  partners = INITIAL_PARTNER_RECORDS,
   lang,
   onNavigate,
   onSelectVehicle,
-  onInquireContext,
 }) => {
-  const [selectedCluster, setSelectedCluster] = useState<'All' | IndorentFleetCluster>('All');
-  const [selectedShowcaseId, setSelectedShowcaseId] = useState<string>('VM-TYT-INR-24');
+  // Simple, clean catalog filter states for Section C
+  const [catalogCategory, setCatalogCategory] = useState<SimpleCatalogCategory>('all');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogTransmission, setCatalogTransmission] = useState<'All' | TransmissionType>('All');
+  const [onlyReadyUnits, setOnlyReadyUnits] = useState(false);
+  const [showAllCatalogCards, setShowAllCatalogCards] = useState(false);
+
+  // Sub-category filter state for Section D (Layanan & Portofolio)
+  const [activeServiceFilter, setActiveServiceFilter] = useState<ServiceSubFilter>('all');
 
   const fleetTotals = computeFleetWideTotals(vehicles, units);
 
@@ -89,6 +178,11 @@ export const HomePage: React.FC<HomePageProps> = ({
       !vehiclesFamilyDriver.some((fd) => fd.id === v.id)
   );
 
+  // Highlighting only 3 representative products per category in Section B so it stays concise
+  const highlight2Baris = vehicles2Baris.slice(0, 3);
+  const highlight3Baris = vehicles3Baris.slice(0, 3);
+  const highlightFamilyDriver = vehiclesFamilyDriver.slice(0, 3);
+
   const heroSpotlightVehicle =
     vehicles.find((v) => v.id === 'VM-TYT-INR-24') || vehicles[0];
   const heroSpotlightInventory = heroSpotlightVehicle
@@ -99,23 +193,70 @@ export const HomePage: React.FC<HomePageProps> = ({
       )
     : { totalUnits: 0, availableUnits: 0, rentedOrAssignedUnits: 0, maintenanceUnits: 0 };
 
-  const clusterVehicles =
-    selectedCluster === 'All'
-      ? vehicles
-      : vehicles.filter((v) => (v.indorentCluster || 'MPV') === selectedCluster);
+  // Filter vehicles for Section C (Galeri Katalog Armada Siap Jalan)
+  const filteredCatalogVehicles = vehicles.filter((v) => {
+    const inv = computeModelInventorySummary(v.id, units, v);
 
-  const activeShowcaseVehicle =
-    clusterVehicles.find((v) => v.id === selectedShowcaseId) ||
-    clusterVehicles[0] ||
-    vehicles[0];
-
-  const activeShowcaseInventory = activeShowcaseVehicle
-    ? computeModelInventorySummary(
-        activeShowcaseVehicle.id,
-        units,
-        activeShowcaseVehicle
+    if (catalogCategory === '2-baris' && !vehicles2Baris.some((b) => b.id === v.id)) {
+      return false;
+    }
+    if (
+      catalogCategory === '3-baris-mpv' &&
+      !(
+        vehicles3Baris.some((b) => b.id === v.id) &&
+        (v.category === 'MPV' || v.indorentCluster === 'MPV')
       )
-    : { totalUnits: 0, availableUnits: 0, rentedOrAssignedUnits: 0, maintenanceUnits: 0 };
+    ) {
+      return false;
+    }
+    if (
+      catalogCategory === 'suv' &&
+      !(v.category === 'SUV' || v.indorentCluster === 'SUV')
+    ) {
+      return false;
+    }
+    if (
+      catalogCategory === 'family-driver' &&
+      !vehiclesFamilyDriver.some((fd) => fd.id === v.id)
+    ) {
+      return false;
+    }
+
+    if (catalogTransmission !== 'All' && v.transmission !== catalogTransmission) {
+      return false;
+    }
+
+    if (onlyReadyUnits && inv.availableUnits <= 0) {
+      return false;
+    }
+
+    if (catalogSearch.trim()) {
+      const q = catalogSearch.trim().toLowerCase();
+      const matchName = `${v.brand} ${v.model}`.toLowerCase().includes(q);
+      const matchCat = v.category.toLowerCase().includes(q);
+      if (!matchName && !matchCat) return false;
+    }
+
+    return true;
+  });
+
+  const visibleCatalogVehicles = showAllCatalogCards
+    ? filteredCatalogVehicles
+    : filteredCatalogVehicles.slice(0, 8);
+
+  // Filter services for Section D (Layanan Sewa Mobil Lengkap)
+  const filteredServices = services.filter((srv) => {
+    if (activeServiceFilter === 'all') return true;
+    if (activeServiceFilter === 'portfolio') return false;
+    if (srv.subCategory) {
+      return srv.subCategory === activeServiceFilter;
+    }
+    // Fallback inference for newly created services without explicit subCategory
+    if (activeServiceFilter === 'corporate-logistik') {
+      return srv.segment === 'corporate';
+    }
+    return srv.segment === 'personal' || srv.segment === 'both';
+  });
 
   const supportServices = [
     {
@@ -300,155 +441,164 @@ export const HomePage: React.FC<HomePageProps> = ({
             )}
           </div>
 
-          {/* 6-METRIC GOLDEN GEMILANG PROFILE BAR */}
-          <div className="mt-12 pt-8 border-t border-white/15 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
-            <div>
-              <span className="font-serif-display text-2xl sm:text-3xl font-bold text-red-400 block">
-                Est. 2023
-              </span>
-              <span className="text-xs text-slate-300 mt-1 block">
-                PT. Golden Gemilang Transindo
-              </span>
-            </div>
-            <div>
-              <span className="font-serif-display text-2xl sm:text-3xl font-bold text-white block">
-                {vehicles.length} Tipe
-              </span>
-              <span className="text-xs text-emerald-400 font-semibold mt-1 block">
-                {fleetTotals.availableUnits} Ready / {fleetTotals.totalUnits} Total Unit
-              </span>
-            </div>
-            <div>
-              <span className="font-serif-display text-2xl sm:text-3xl font-bold text-red-400 block">
-                425rb
-              </span>
-              <span className="text-xs text-slate-300 mt-1 block">
-                Harga Mulai Per Hari/Tanggal
-              </span>
-            </div>
-            <div>
-              <span className="font-serif-display text-2xl sm:text-3xl font-bold text-white block">
-                Blok F8/12A
-              </span>
-              <span className="text-xs text-slate-300 mt-1 block">
-                Kantor Panorama Bekasi Residence
-              </span>
-            </div>
-            <div>
-              <span className="font-serif-display text-2xl sm:text-3xl font-bold text-white block">
-                Blok E7/1
-              </span>
-              <span className="text-xs text-slate-300 mt-1 block">
-                Garasi Utama Tambun Utara 17511
-              </span>
-            </div>
-            <div>
-              <span className="font-serif-display text-2xl sm:text-3xl font-bold text-red-400 block">
-                24 Jam
-              </span>
-              <span className="text-xs text-slate-300 mt-1 block">
-                Layanan Lepas Kunci, +Supir & Bandara
-              </span>
-            </div>
+          {/* DYNAMIC HERO STATS BAR WITH MOTION COUNTER (Editable Composition in Admin Dashboard) */}
+          <div
+            className="mt-12 pt-8 border-t border-white/15 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6"
+            data-testid="hero-stats-bar"
+          >
+            {heroStats.map((stat) => {
+              const displayValue = stat.bindToLiveFleet
+                ? `${vehicles.length} Tipe`
+                : stat.valueText;
+              const displayLabel = stat.bindToLiveFleet
+                ? lang === 'id'
+                  ? `${fleetTotals.availableUnits} Ready / ${fleetTotals.totalUnits} Total Unit`
+                  : `${fleetTotals.availableUnits} Ready / ${fleetTotals.totalUnits} Total Units`
+                : lang === 'id'
+                ? stat.labelId
+                : stat.labelEn || stat.labelId;
+
+              const valueColorClass =
+                stat.accentColor === 'red'
+                  ? 'text-red-400'
+                  : stat.accentColor === 'emerald'
+                  ? 'text-emerald-400'
+                  : 'text-white';
+
+              const labelColorClass = stat.bindToLiveFleet
+                ? 'text-emerald-400 font-semibold'
+                : 'text-slate-300';
+
+              return (
+                <div
+                  key={stat.id}
+                  className="group transition-transform duration-300 hover:-translate-y-0.5"
+                >
+                  <span
+                    className={`font-serif-display text-2xl sm:text-3xl font-bold block tabular-nums ${valueColorClass}`}
+                  >
+                    <AnimatedCounterText text={displayValue} />
+                  </span>
+                  <span className={`text-xs mt-1 block tabular-nums ${labelColorClass}`}>
+                    <AnimatedCounterText text={displayLabel} />
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
 
-      {/* B. OFFICIAL PRICE LIST & LIVE STOCK TABLE (2 BARIS, 3 BARIS & FAMILY + DRIVER) */}
+      {/* B. RINGKASAN / HIGHLIGHT HARGA SEWA & STOK UNIT (2-3 PRODUK PER KATEGORI) */}
       <section className="py-16 lg:py-20 bg-[#F8FAFC] border-b border-slate-200/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div className="space-y-2">
               <div className="flex items-center gap-3">
                 <span className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-[#DC2626]">
-                  DAFTAR HARGA & STOK UNIT LIVE · GOLDEN GEMILANG RENTCAR
+                  RINGKASAN HARGA & STOK UNIT LIVE · GOLDEN GEMILANG RENTCAR
                 </span>
                 <span className="w-12 h-0.5 bg-[#DC2626]" />
               </div>
               <h2 className="font-serif-display text-3xl sm:text-4xl font-bold text-slate-900">
-                Harga Sewa & Stok Unit <span className="text-[#DC2626]">2 Baris, 3 Baris & Family + Driver</span>
+                Harga Sewa & Stok Unit{' '}
+                <span className="text-[#DC2626]">2 Baris, 3 Baris & Family + Driver</span>
               </h2>
               <p className="text-sm text-slate-600 max-w-2xl">
-                Tarif sewa per hari / pertanggal beserta ketersediaan stok unit terkini ({fleetTotals.availableUnits} unit siap jalan dari {fleetTotals.totalUnits} total armada). Tersedia harga khusus sewa mingguan, bulanan, dan kontrak tahunan corporate.
+                Highlight unit populer dari masing-masing kategori beserta ketersediaan stok terkini ({fleetTotals.availableUnits} unit siap jalan dari {fleetTotals.totalUnits} total armada).
               </p>
             </div>
 
-            <a
-              href={`https://wa.me/${CONTACT_INFORMATION.whatsappNumber}?text=${encodeURIComponent(
-                'Halo Admin Golden Gemilang Rentcar, saya ingin tanya ketersediaan unit sesuai daftar harga di website.'
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold shadow-sm transition-colors w-fit"
-            >
-              <Phone className="w-3.5 h-3.5" />
-              <span>Tanya Diskon Mingguan / Bulanan</span>
-            </a>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onNavigate('fleet')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <span>Lihat Daftar Harga Lengkap ({vehicles.length} Tipe)</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[#DC2626]" />
+              </button>
+              <a
+                href={`https://wa.me/${CONTACT_INFORMATION.whatsappNumber}?text=${encodeURIComponent(
+                  'Halo Admin Golden Gemilang Rentcar, saya ingin tanya ketersediaan unit dan diskon sewa mingguan/bulanan.'
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold shadow-sm transition-colors"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>Tanya Diskon Mingguan / Bulanan</span>
+              </a>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left 5 Cols: Mobil 2 Baris + Mobil Family + Driver */}
-            <div className="lg:col-span-5 space-y-6">
-              {/* Card 1: HARGA MOBIL 2 BARIS (LIVE FROM VEHICLES STATE) */}
-              <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+          {/* 3-Column Compact Highlight Cards (Max 3 Vehicles per Category) */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+            {/* Highlight Column 1: Mobil 2 Baris */}
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex flex-col justify-between">
+              <div>
                 <div className="px-6 py-4 bg-[#090A0F] text-white flex items-center justify-between border-b border-red-500/30">
                   <div>
                     <span className="text-[10px] font-mono uppercase tracking-widest text-red-400 block">
-                      KATEGORI CITY CAR & COMPACT ({vehicles2Baris.length} TIPE)
+                      HIGHLIGHT {highlight2Baris.length} DARI {vehicles2Baris.length} TIPE
                     </span>
                     <h3 className="font-serif-display text-lg font-bold">
-                      Harga Mobil 2 Baris (Per Day / Pertanggal)
+                      Mobil 2 Baris (City Car)
                     </h3>
                   </div>
                   <span className="px-2.5 py-1 rounded bg-[#DC2626] text-white font-mono text-xs font-bold">
-                    2 Baris
+                    Mulai 450rb
                   </span>
                 </div>
+
                 <div className="divide-y divide-slate-100">
-                  {vehicles2Baris.map((v) => {
+                  {highlight2Baris.map((v) => {
                     const inv = computeModelInventorySummary(v.id, units, v);
                     const dailyIdr = getVehicleDailyIdr(v);
                     return (
                       <div
                         key={v.id}
-                        className="px-6 py-3.5 flex items-center justify-between gap-3 hover:bg-red-50/40 transition-colors"
+                        className="px-5 py-4 flex items-center justify-between gap-3 hover:bg-red-50/40 transition-colors"
                       >
-                        <div>
-                          <p className="text-sm font-bold text-slate-900">
-                            {v.brand} {v.model}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                                inv.availableUnits > 0
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
-                            >
-                              {inv.availableUnits > 0
-                                ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
-                                : `Penuh (0/${inv.totalUnits} Unit)`}
-                            </span>
-                            <span className="text-[11px] text-slate-500">
-                              {v.transmission} · {v.passengerCapacity} Kursi
-                            </span>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={getVehiclePrimaryImage(v)}
+                            alt={`${v.brand} ${v.model}`}
+                            className="w-12 h-14 object-contain bg-[#162840] rounded-lg border border-slate-200 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 truncate">
+                              {v.brand} {v.model}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                                  inv.availableUnits > 0
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                              >
+                                {inv.availableUnits > 0
+                                  ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
+                                  : `Penuh (0/${inv.totalUnits})`}
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                {v.transmission}
+                              </span>
+                            </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          <div className="text-right">
-                            <span className="font-mono text-sm font-bold text-[#DC2626] block">
-                              {formatCurrencyIdr(dailyIdr)}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-mono">
-                              / hari
-                            </span>
-                          </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="font-mono text-sm font-bold text-[#DC2626] block">
+                            {formatCurrencyIdr(dailyIdr)}
+                          </span>
                           <button
                             type="button"
                             onClick={() => onSelectVehicle(v.id)}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#DC2626] text-slate-700 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                            className="text-[11px] font-bold text-slate-600 hover:text-[#DC2626] cursor-pointer"
                           >
-                            Detail
+                            Detail →
                           </button>
                         </div>
                       </div>
@@ -457,12 +607,124 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </div>
               </div>
 
-              {/* Card 2: MOBIL FAMILY + DRIVER (ALPHARD & HIACE - LIVE FROM VEHICLES STATE) */}
-              <div className="rounded-2xl bg-[#090A0F] text-white border border-red-500/40 shadow-md overflow-hidden">
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200/80 flex items-center justify-between">
+                <span className="text-xs text-slate-500">
+                  +{Math.max(0, vehicles2Baris.length - highlight2Baris.length)} tipe 2 baris lainnya
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatalogCategory('2-baris');
+                    const el = document.getElementById('galeri-katalog-armada');
+                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="text-xs font-bold text-[#DC2626] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Lihat Semua ({vehicles2Baris.length})</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Highlight Column 2: Mobil 3 Baris & SUV */}
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="px-6 py-4 bg-[#090A0F] text-white flex items-center justify-between border-b border-red-500/30">
+                  <div>
+                    <span className="text-[10px] font-mono uppercase tracking-widest text-red-400 block">
+                      HIGHLIGHT {highlight3Baris.length} DARI {vehicles3Baris.length} TIPE
+                    </span>
+                    <h3 className="font-serif-display text-lg font-bold">
+                      Mobil 3 Baris & SUV
+                    </h3>
+                  </div>
+                  <span className="px-2.5 py-1 rounded bg-[#DC2626] text-white font-mono text-xs font-bold">
+                    Mulai 425rb
+                  </span>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {highlight3Baris.map((v) => {
+                    const inv = computeModelInventorySummary(v.id, units, v);
+                    const dailyIdr = getVehicleDailyIdr(v);
+                    return (
+                      <div
+                        key={v.id}
+                        className="px-5 py-4 flex items-center justify-between gap-3 hover:bg-red-50/40 transition-colors"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={getVehiclePrimaryImage(v)}
+                            alt={`${v.brand} ${v.model}`}
+                            className="w-12 h-14 object-contain bg-[#162840] rounded-lg border border-slate-200 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 truncate">
+                              {v.brand} {v.model}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                                  inv.availableUnits > 0
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                              >
+                                {inv.availableUnits > 0
+                                  ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
+                                  : `Penuh (0/${inv.totalUnits})`}
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                {v.passengerCapacity} Kursi
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="font-mono text-sm font-bold text-[#DC2626] block">
+                            {formatCurrencyIdr(dailyIdr)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onSelectVehicle(v.id)}
+                            className="text-[11px] font-bold text-slate-600 hover:text-[#DC2626] cursor-pointer"
+                          >
+                            Detail →
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200/80 flex items-center justify-between">
+                <span className="text-xs text-slate-500">
+                  +{Math.max(0, vehicles3Baris.length - highlight3Baris.length)} tipe 3 baris & SUV lainnya
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatalogCategory('3-baris-mpv');
+                    const el = document.getElementById('galeri-katalog-armada');
+                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="text-xs font-bold text-[#DC2626] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Lihat Semua ({vehicles3Baris.length})</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Highlight Column 3: Mobil Family + Driver */}
+            <div className="rounded-2xl bg-[#090A0F] text-white border border-red-500/40 shadow-md overflow-hidden flex flex-col justify-between">
+              <div>
                 <div className="px-6 py-4 bg-gradient-to-r from-[#DC2626] to-[#991B1B] flex items-center justify-between">
                   <div>
                     <span className="text-[10px] font-mono uppercase tracking-widest text-red-100 block">
-                      VIP LUXURY & ROMBONGAN WISATA ({vehiclesFamilyDriver.length} TIPE)
+                      VIP LUXURY & ROMBONGAN ({vehiclesFamilyDriver.length} TIPE)
                     </span>
                     <h3 className="font-serif-display text-lg font-bold text-white">
                       Mobil Family + Driver
@@ -472,200 +734,77 @@ export const HomePage: React.FC<HomePageProps> = ({
                     +Driver
                   </span>
                 </div>
-                <div className="p-5 space-y-4">
-                  {vehiclesFamilyDriver.map((v) => {
+
+                <div className="divide-y divide-white/10">
+                  {highlightFamilyDriver.map((v) => {
                     const inv = computeModelInventorySummary(v.id, units, v);
                     const dailyIdr = getVehicleDailyIdr(v);
                     return (
                       <div
                         key={v.id}
-                        className="p-4 rounded-xl bg-white/5 border border-white/10 flex items-center gap-4"
+                        className="px-5 py-4 flex items-center justify-between gap-3 hover:bg-white/5 transition-colors"
                       >
-                        <img
-                          src={getVehiclePrimaryImage(v)}
-                          alt={`${v.brand} ${v.model}`}
-                          className="w-20 h-24 object-contain bg-[#162840] rounded-lg border border-white/15 shrink-0"
-                        />
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h4 className="font-serif-display text-base font-bold text-white">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={getVehiclePrimaryImage(v)}
+                            alt={`${v.brand} ${v.model}`}
+                            className="w-12 h-14 object-contain bg-[#162840] rounded-lg border border-white/15 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-white truncate">
                               {v.brand} {v.model}
-                            </h4>
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                                inv.availableUnits > 0
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                              }`}
-                            >
-                              {inv.availableUnits > 0
-                                ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
-                                : `Penuh (0/${inv.totalUnits})`}
-                            </span>
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                                  inv.availableUnits > 0
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                    : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                }`}
+                              >
+                                {inv.availableUnits > 0
+                                  ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
+                                  : `Penuh (0/${inv.totalUnits})`}
+                              </span>
+                              <span className="text-[11px] text-slate-300">
+                                {v.passengerCapacity} Kursi
+                              </span>
+                            </div>
                           </div>
-                          <p className="text-xs font-mono font-bold text-red-400">
-                            {formatCurrencyIdr(dailyIdr)} / hari
-                          </p>
-                          <p className="text-xs text-slate-300 line-clamp-2">
-                            {v.descriptionId || v.description}
-                          </p>
-                          <div className="pt-1">
-                            <button
-                              type="button"
-                              onClick={() => onSelectVehicle(v.id)}
-                              className="inline-flex items-center gap-1 text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
-                            >
-                              <span>Lihat Unit & Booking</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="font-mono text-sm font-bold text-red-400 block">
+                            {formatCurrencyIdr(dailyIdr)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onSelectVehicle(v.id)}
+                            className="text-[11px] font-bold text-slate-300 hover:text-red-400 cursor-pointer"
+                          >
+                            Detail →
+                          </button>
                         </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
-            </div>
 
-            {/* Right 7 Cols: HARGA MOBIL 3 BARIS PERDAY/PERTANGGAL (LIVE FROM VEHICLES STATE) */}
-            <div className="lg:col-span-7 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 bg-[#090A0F] text-white flex items-center justify-between border-b border-red-500/30">
-                <div>
-                  <span className="text-[10px] font-mono uppercase tracking-widest text-red-400 block">
-                    MPV KELUARGA, CROSSOVER & PREMIUM SUV ({vehicles3Baris.length} TIPE)
-                  </span>
-                  <h3 className="font-serif-display text-lg font-bold">
-                    Harga Mobil 3 Baris (Per Day / Pertanggal)
-                  </h3>
-                </div>
-                <span className="px-2.5 py-1 rounded bg-[#DC2626] text-white font-mono text-xs font-bold">
-                  3 Baris & SUV
-                </span>
-              </div>
-
-              {(() => {
-                const half = Math.ceil(vehicles3Baris.length / 2);
-                const leftCol = vehicles3Baris.slice(0, half);
-                const rightCol = vehicles3Baris.slice(half);
-                return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-                    <div className="divide-y divide-slate-100">
-                      {leftCol.map((v) => {
-                        const inv = computeModelInventorySummary(v.id, units, v);
-                        const dailyIdr = getVehicleDailyIdr(v);
-                        return (
-                          <div
-                            key={v.id}
-                            className="px-5 py-3.5 flex items-center justify-between gap-2 hover:bg-red-50/40 transition-colors"
-                          >
-                            <div>
-                              <p className="text-sm font-bold text-slate-900">
-                                {v.brand} {v.model}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                                    inv.availableUnits > 0
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  }`}
-                                >
-                                  {inv.availableUnits > 0
-                                    ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
-                                    : `Penuh (0/${inv.totalUnits})`}
-                                </span>
-                                <span className="text-[11px] text-slate-500">
-                                  {v.transmission}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="text-right">
-                                <span className="font-mono text-sm font-bold text-[#DC2626] block">
-                                  {formatCurrencyIdr(dailyIdr)}
-                                </span>
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  / hari
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => onSelectVehicle(v.id)}
-                                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#DC2626] text-slate-700 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
-                              >
-                                Detail
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="divide-y divide-slate-100">
-                      {rightCol.map((v) => {
-                        const inv = computeModelInventorySummary(v.id, units, v);
-                        const dailyIdr = getVehicleDailyIdr(v);
-                        return (
-                          <div
-                            key={v.id}
-                            className="px-5 py-3.5 flex items-center justify-between gap-2 hover:bg-red-50/40 transition-colors"
-                          >
-                            <div>
-                              <p className="text-sm font-bold text-slate-900">
-                                {v.brand} {v.model}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                                    inv.availableUnits > 0
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  }`}
-                                >
-                                  {inv.availableUnits > 0
-                                    ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
-                                    : `Penuh (0/${inv.totalUnits})`}
-                                </span>
-                                <span className="text-[11px] text-slate-500">
-                                  {v.transmission}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="text-right">
-                                <span className="font-mono text-sm font-bold text-[#DC2626] block">
-                                  {formatCurrencyIdr(dailyIdr)}
-                                </span>
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  / hari
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => onSelectVehicle(v.id)}
-                                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-[#DC2626] text-slate-700 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
-                              >
-                                Detail
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="px-6 py-4 bg-slate-50 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-                <span>
-                  Seluruh harga & jumlah stok unit di atas terhubung langsung secara real-time dengan sistem manajemen armada Golden Gemilang Rentcar.
+              <div className="px-5 py-3.5 bg-white/5 border-t border-white/10 flex items-center justify-between">
+                <span className="text-xs text-slate-300">
+                  Termasuk layanan pengemudi profesional
                 </span>
                 <button
                   type="button"
-                  onClick={() => onNavigate('fleet')}
-                  className="font-bold text-[#DC2626] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  onClick={() => {
+                    setCatalogCategory('family-driver');
+                    const el = document.getElementById('galeri-katalog-armada');
+                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="text-xs font-bold text-red-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <span>Buka Semua {vehicles.length} Poster Katalog</span>
+                  <span>Lihat Unit +Driver</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -674,10 +813,13 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      {/* C. VISUAL PRODUCT CATALOG ("KATALOG PRODUK & ARMADA KAMI" BASED ON VehicleGG*.jpg) */}
-      <section className="py-16 lg:py-24 bg-white border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+      {/* C. GALERI KATALOG ARMADA SIAP JALAN (SIMPLE, COMPLETE & USER-FRIENDLY FILTER) */}
+      <section
+        id="galeri-katalog-armada"
+        className="py-16 lg:py-22 bg-white border-b border-slate-200/80"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div className="space-y-2">
               <div className="flex items-center gap-3">
                 <span className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-[#DC2626]">
@@ -689,42 +831,315 @@ export const HomePage: React.FC<HomePageProps> = ({
                 Galeri Katalog Armada{' '}
                 <span className="text-[#DC2626]">Siap Jalan</span>
               </h2>
+              <p className="text-sm text-slate-600 max-w-2xl">
+                Pilih kategori mobil, transmisi, atau cari tipe kendaraan favorit Anda secara praktis.
+              </p>
             </div>
 
-            {/* Cluster Filter Tabs */}
+            <button
+              type="button"
+              onClick={() => onNavigate('fleet')}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#DC2626] hover:underline cursor-pointer w-fit"
+            >
+              <span>Halaman Katalog Penuh & Perbandingan</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Clean, Non-Cluttered Filter & Search Bar */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#F8FAFC] border border-slate-200/90 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              {/* Category Filter Tabs */}
+              <div
+                className="flex flex-wrap items-center gap-2"
+                role="tablist"
+                aria-label="Filter Kategori Armada"
+              >
+                {(
+                  [
+                    { key: 'all', label: `Semua Unit (${vehicles.length})` },
+                    { key: '2-baris', label: `Mobil 2 Baris (${vehicles2Baris.length})` },
+                    { key: '3-baris-mpv', label: 'Mobil 3 Baris (MPV)' },
+                    { key: 'suv', label: 'SUV & Crossover' },
+                    {
+                      key: 'family-driver',
+                      label: `VIP & Hiace + Driver (${vehiclesFamilyDriver.length})`,
+                    },
+                  ] as { key: SimpleCatalogCategory; label: string }[]
+                ).map((tab) => {
+                  const active = catalogCategory === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setCatalogCategory(tab.key);
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#DC2626] text-white shadow-xs'
+                          : 'bg-white text-slate-700 hover:bg-red-50 hover:text-[#DC2626] border border-slate-200/90'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Search + Transmission + Ready Toggle */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 sm:w-60 min-w-[200px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Cari mobil (Innova, Brio, Fortuner)..."
+                    aria-label="Cari model mobil"
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 focus:outline-none focus:border-[#DC2626]"
+                  />
+                </div>
+
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-white border border-slate-200 text-xs">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 ml-2 mr-1" />
+                  {(['All', 'Automatic', 'Manual'] as const).map((tr) => (
+                    <button
+                      key={tr}
+                      type="button"
+                      onClick={() => setCatalogTransmission(tr)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        catalogTransmission === tr
+                          ? 'bg-[#090A0F] text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {tr === 'All' ? 'Semua' : tr === 'Automatic' ? 'Matic' : 'Manual'}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={onlyReadyUnits}
+                    onChange={(e) => setOnlyReadyUnits(e.target.checked)}
+                    className="rounded text-[#DC2626] focus:ring-[#DC2626]"
+                  />
+                  <span>Stok Ready Saja</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Filtered Vehicle Grid */}
+          {filteredCatalogVehicles.length === 0 ? (
+            <div className="p-12 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-3">
+              <p className="font-serif-display text-lg font-bold text-slate-800">
+                Tidak ada unit yang sesuai dengan filter pencarian Anda.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCatalogCategory('all');
+                  setCatalogSearch('');
+                  setCatalogTransmission('All');
+                  setOnlyReadyUnits(false);
+                }}
+                className="px-4 py-2 rounded-full bg-[#DC2626] text-white text-xs font-bold cursor-pointer"
+              >
+                Reset Filter Katalog
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {visibleCatalogVehicles.map((v) => {
+                  const inv = computeModelInventorySummary(v.id, units, v);
+                  return (
+                    <div
+                      key={v.id}
+                      className="group rounded-2xl bg-white border border-slate-200/90 hover:border-[#DC2626] overflow-hidden shadow-xs hover:shadow-lg transition-all flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="aspect-[4/5] bg-[#162840] relative overflow-hidden">
+                          <img
+                            src={getVehiclePrimaryImage(v)}
+                            alt={`${v.brand} ${v.model}`}
+                            className="w-full h-full object-contain group-hover:scale-103 transition-transform duration-500"
+                          />
+                          <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                            <span className="px-2.5 py-1 rounded-md bg-[#090A0F]/90 text-white font-mono text-[10px] font-bold uppercase border border-red-500/40">
+                              {v.category}
+                            </span>
+                            <span
+                              className={`px-2.5 py-1 rounded-md text-white font-mono text-[10px] font-bold ${
+                                inv.availableUnits > 0
+                                  ? 'bg-emerald-600/95'
+                                  : 'bg-rose-600/95'
+                              }`}
+                            >
+                              {inv.availableUnits > 0
+                                ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
+                                : `Stok Penuh (0/${inv.totalUnits})`}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-4 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                            <span>{v.brand}</span>
+                            <span>
+                              {v.transmission} · {v.passengerCapacity} Kursi
+                            </span>
+                          </div>
+                          <h3 className="font-serif-display text-lg font-bold text-slate-900 line-clamp-1">
+                            {v.brand} {v.model}
+                          </h3>
+                          <p className="text-xs text-slate-600 line-clamp-2">
+                            {v.shortTaglineId || v.descriptionId}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="px-4 pb-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                        <div>
+                          <span className="block text-[10px] font-mono uppercase text-slate-400">
+                            PER HARI / TANGGAL
+                          </span>
+                          <span className="font-mono text-base font-bold text-[#DC2626]">
+                            {formatCurrencyIdr(getVehicleDailyIdr(v))}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          aria-label={`View details for ${v.brand} ${v.model}`}
+                          onClick={() => {
+                            onSelectVehicle(v.id);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-red-50 group-hover:bg-[#DC2626] text-[#DC2626] group-hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <span>Detail</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Clean Expand / Collapse Control so the catalog isn't overwhelming by default */}
+              <div className="pt-4 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100">
+                <span className="text-xs text-slate-500">
+                  Menampilkan <strong>{visibleCatalogVehicles.length}</strong> dari{' '}
+                  <strong>{filteredCatalogVehicles.length}</strong> tipe kendaraan sesuai filter.
+                </span>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {filteredCatalogVehicles.length > 8 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllCatalogCards((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#090A0F] hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      {showAllCatalogCards ? (
+                        <>
+                          <span>Ringkas Tampilan (8 Mobil)</span>
+                          <ChevronUp className="w-4 h-4 text-red-400" />
+                        </>
+                      ) : (
+                        <>
+                          <span>Tampilkan Semua ({filteredCatalogVehicles.length} Mobil)</span>
+                          <ChevronDown className="w-4 h-4 text-red-400" />
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('fleet')}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <span>Buka Katalog Lengkap</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* D. JENIS LAYANAN & PORTOFOLIO DENGAN FILTER PER SUB-KATEGORI */}
+      <section className="py-16 lg:py-24 bg-[#F8FAFC] border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+          <div className="space-y-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              <div className="max-w-2xl space-y-2">
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-[#DC2626]">
+                    PORTOFOLIO & JENIS LAYANAN
+                  </span>
+                  <span className="w-12 h-0.5 bg-[#DC2626]" />
+                </div>
+                <h2 className="font-serif-display text-3xl sm:text-4xl font-bold text-slate-900">
+                  Layanan Sewa Mobil Lengkap untuk{' '}
+                  <span className="text-[#DC2626]">Keluarga, Wisata & Corporate</span>
+                </h2>
+                <p className="text-sm text-slate-600">
+                  Pilih sub-kategori layanan atau portofolio mitra di bawah ini untuk melihat detail paket yang sesuai kebutuhan Anda.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onNavigate(activeServiceFilter === 'portfolio' ? 'partnership' : 'services')
+                }
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#DC2626] hover:underline cursor-pointer w-fit"
+              >
+                <span>
+                  {activeServiceFilter === 'portfolio'
+                    ? 'Halaman Portofolio Lengkap'
+                    : 'Halaman Layanan Lengkap'}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Sub-Category Filter Bar */}
             <div
-              className="flex flex-wrap gap-2"
+              className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-white border border-slate-200/90 shadow-2xs"
               role="tablist"
-              aria-label="Filter Kategori Armada"
+              aria-label="Filter Sub-Kategori Layanan & Portofolio"
             >
               {(
                 [
-                  { key: 'All', label: `Semua Unit (${vehicles.length})` },
-                  { key: 'MPV', label: 'Mobil 3 Baris (MPV)' },
-                  { key: 'SUV', label: 'SUV & Crossover' },
-                  { key: 'Niaga', label: 'Mobil 2 Baris & Hiace' },
-                  { key: 'Luxury', label: 'VIP Alphard + Driver' },
-                ] as { key: 'All' | IndorentFleetCluster; label: string }[]
+                  { key: 'all', label: `Semua Layanan (${services.length})` },
+                  { key: 'lepas-kunci', label: 'Lepas Kunci & Harian' },
+                  { key: 'plus-driver', label: 'Dengan Supir & VIP' },
+                  { key: 'bandara-wisata', label: 'PP Bandara & Wisata' },
+                  { key: 'corporate-logistik', label: 'Bulanan & Corporate' },
+                  { key: 'portfolio', label: `Portofolio & Mitra (${partners.length})` },
+                ] as { key: ServiceSubFilter; label: string }[]
               ).map((tab) => {
-                const active = selectedCluster === tab.key;
+                const isActive = activeServiceFilter === tab.key;
                 return (
                   <button
                     key={tab.key}
                     type="button"
                     role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setSelectedCluster(tab.key);
-                      const first =
-                        tab.key === 'All'
-                          ? vehicles[0]
-                          : vehicles.find((v) => (v.indorentCluster || 'MPV') === tab.key);
-                      if (first) setSelectedShowcaseId(first.id);
-                    }}
-                    className={`px-4 py-2.5 rounded-full text-xs font-display font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                      active
-                        ? 'bg-[#DC2626] text-white shadow-md'
-                        : 'bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-[#DC2626] border border-slate-200'
+                    aria-selected={isActive}
+                    onClick={() => setActiveServiceFilter(tab.key)}
+                    className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#DC2626] text-white shadow-xs'
+                        : 'text-slate-700 hover:bg-red-50 hover:text-[#DC2626]'
                     }`}
                   >
                     {tab.label}
@@ -732,353 +1147,108 @@ export const HomePage: React.FC<HomePageProps> = ({
                 );
               })}
             </div>
-          </div>
 
-          {/* Model Pills inside selected Cluster */}
-          <div className="flex flex-wrap items-center gap-2">
-            {clusterVehicles.map((v) => {
-              const isSelected = activeShowcaseVehicle?.id === v.id;
-              const pillInv = computeModelInventorySummary(v.id, units, v);
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => setSelectedShowcaseId(v.id)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-[#090A0F] text-white border border-red-500 shadow-xs'
-                      : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-                  }`}
-                >
-                  <span>
-                    {v.brand} {v.model}
-                  </span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
-                      pillInv.availableUnits > 0
-                        ? isSelected
-                          ? 'bg-emerald-500/30 text-emerald-300'
-                          : 'bg-emerald-100 text-emerald-700'
-                        : 'bg-rose-100 text-rose-700'
-                    }`}
-                  >
-                    {pillInv.availableUnits}/{pillInv.totalUnits}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active Showcase Spotlight Card */}
-          {activeShowcaseVehicle && (
-            <div className="rounded-3xl bg-white border border-slate-200 shadow-lg overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-              <div className="lg:col-span-5 bg-[#090A0F] relative p-6 sm:p-8 flex flex-col justify-between text-white">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-3 py-1 rounded-full bg-red-600/25 border border-red-500/40 text-red-300 font-mono text-xs font-bold uppercase">
-                    {activeShowcaseVehicle.category}
-                  </span>
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs font-mono font-bold ${
-                      activeShowcaseInventory.availableUnits > 0
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                    }`}
-                  >
-                    {activeShowcaseInventory.availableUnits > 0
-                      ? `Ready ${activeShowcaseInventory.availableUnits} / ${activeShowcaseInventory.totalUnits} Unit`
-                      : `Stok Penuh (0 / ${activeShowcaseInventory.totalUnits} Unit)`}
-                  </span>
-                </div>
-
-                <div className="my-5 rounded-2xl overflow-hidden border border-white/15 bg-[#162840] shadow-xl">
-                  <img
-                    src={getVehiclePrimaryImage(activeShowcaseVehicle)}
-                    alt={`${activeShowcaseVehicle.brand} ${activeShowcaseVehicle.model}`}
-                    className="w-full aspect-[4/5] object-contain"
-                  />
-                </div>
-
-                <div className="grid grid-cols-3 gap-3 text-center pt-2 border-t border-white/10">
-                  <div>
-                    <span className="block text-[10px] font-mono uppercase text-slate-400">
-                      KAPASITAS
-                    </span>
-                    <span className="text-sm font-bold text-white">
-                      {activeShowcaseVehicle.passengerCapacity} Kursi
-                    </span>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] font-mono uppercase text-slate-400">
-                      TRANSMISI
-                    </span>
-                    <span className="text-sm font-bold text-white">
-                      {activeShowcaseVehicle.transmission}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] font-mono uppercase text-slate-400">
-                      BBM
-                    </span>
-                    <span className="text-sm font-bold text-white">
-                      {activeShowcaseVehicle.fuelType}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between space-y-6">
-                <div className="space-y-4">
-                  <span className="text-xs font-mono uppercase tracking-widest text-[#DC2626] font-bold">
-                    GOLDEN GEMILANG RENTCAR · BEKASI
-                  </span>
-                  <h3 className="font-serif-display text-3xl font-bold text-slate-900">
-                    {activeShowcaseVehicle.brand} {activeShowcaseVehicle.model}
-                  </h3>
-                  <p className="text-slate-600 text-sm leading-relaxed">
-                    {lang === 'id'
-                      ? activeShowcaseVehicle.descriptionId || activeShowcaseVehicle.description
-                      : activeShowcaseVehicle.description}
-                  </p>
-
-                  {/* Pricing & Stock Box */}
-                  <div className="p-5 rounded-2xl bg-red-50/60 border border-red-100 flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <span className="block text-[10px] font-mono uppercase tracking-wider text-slate-500">
-                        HARGA SEWA PER HARI / PERTANGGAL
-                      </span>
-                      <span className="font-mono text-2xl sm:text-3xl font-bold text-[#DC2626]">
-                        {formatCurrencyIdr(getVehicleDailyIdr(activeShowcaseVehicle))}
-                      </span>
-                      <span className="text-xs text-slate-600"> / hari</span>
-                    </div>
-                    <div className="border-l border-red-200 pl-4">
-                      <span className="block text-[10px] font-mono uppercase tracking-wider text-slate-500">
-                        PAKET SEWA BULANAN / CORPORATE
-                      </span>
-                      <span className="font-mono text-lg font-bold text-slate-900">
-                        {formatCurrencyIdr(getVehicleMonthlyIdr(activeShowcaseVehicle))}
-                      </span>
-                      <span className="text-xs text-slate-500"> / bln</span>
-                    </div>
-                    <div className="border-l border-red-200 pl-4">
-                      <span className="block text-[10px] font-mono uppercase tracking-wider text-slate-500">
-                        STATUS STOK GARASI
-                      </span>
-                      <span
-                        className={`font-mono text-sm font-bold ${
-                          activeShowcaseInventory.availableUnits > 0
-                            ? 'text-emerald-700'
-                            : 'text-rose-600'
-                        }`}
-                      >
-                        {activeShowcaseInventory.availableUnits} Siap /{' '}
-                        {activeShowcaseInventory.totalUnits} Total Unit
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Suitability highlights */}
-                  <div className="space-y-2 pt-1">
-                    {((lang === 'id'
-                      ? activeShowcaseVehicle.suitableForId
-                      : activeShowcaseVehicle.suitableForEn) || []
-                    ).map((bullet, i) => (
-                      <div key={i} className="flex items-start gap-2.5 text-xs text-slate-700">
-                        <CheckCircle2 className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
-                        <span>{bullet}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-slate-100">
-                  <button
-                    type="button"
-                    aria-label={`View details for ${activeShowcaseVehicle.brand} ${activeShowcaseVehicle.model}`}
-                    onClick={() => {
-                      onSelectVehicle(activeShowcaseVehicle.id);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
-                  >
-                    <span>Lihat Detail & Spesifikasi</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                  <a
-                    href={`https://wa.me/${CONTACT_INFORMATION.whatsappNumber}?text=${encodeURIComponent(
-                      `Halo Admin Golden Gemilang Rentcar, saya ingin booking mobil ${activeShowcaseVehicle.brand} ${activeShowcaseVehicle.model} (${formatCurrencyIdr(
-                        getVehicleDailyIdr(activeShowcaseVehicle)
-                      )}/hari).`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#090A0F] hover:bg-slate-800 text-white text-xs font-bold transition-all"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5 text-red-400" />
-                    <span>Chat WhatsApp Admin</span>
-                  </a>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Grid Preview of All Catalog Vehicles */}
-          <div className="pt-6">
-            <div className="flex items-center justify-between mb-6">
-              <div>
-                <h3 className="font-serif-display text-2xl font-bold text-slate-900">
-                  Katalog Lengkap Armada Golden Gemilang Rentcar ({clusterVehicles.length} Tipe)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Menampilkan harga sewa harian dan jumlah stok unit siap jalan terkini.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('fleet')}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
-              >
-                <span>Buka Filter Katalog ({vehicles.length} Mobil)</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {clusterVehicles.map((v) => {
-                const inv = computeModelInventorySummary(v.id, units, v);
-                return (
+            {/* Filtered Content: Either Services Grid OR Portfolio Partner Cards */}
+            {activeServiceFilter === 'portfolio' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {partners.map((partner) => (
                   <div
-                    key={v.id}
-                    className="group rounded-2xl bg-white border border-slate-200/90 hover:border-[#DC2626] overflow-hidden shadow-xs hover:shadow-lg transition-all flex flex-col justify-between"
+                    key={partner.id}
+                    className="p-6 rounded-2xl bg-white border border-slate-200/90 hover:border-[#DC2626] shadow-xs transition-all flex flex-col justify-between space-y-4"
                   >
-                    <div>
-                      <div className="aspect-[4/5] bg-[#162840] relative overflow-hidden">
-                        <img
-                          src={getVehiclePrimaryImage(v)}
-                          alt={`${v.brand} ${v.model}`}
-                          className="w-full h-full object-contain group-hover:scale-103 transition-transform duration-500"
-                        />
-                        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
-                          <span className="px-2.5 py-1 rounded-md bg-[#090A0F]/90 text-white font-mono text-[10px] font-bold uppercase border border-red-500/40">
-                            {v.category}
-                          </span>
-                          <span
-                            className={`px-2.5 py-1 rounded-md text-white font-mono text-[10px] font-bold ${
-                              inv.availableUnits > 0
-                                ? 'bg-emerald-600/95'
-                                : 'bg-rose-600/95'
-                            }`}
-                          >
-                            {inv.availableUnits > 0
-                              ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
-                              : `Stok Penuh (0/${inv.totalUnits})`}
-                          </span>
-                        </div>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center px-3 py-1 rounded-lg bg-red-50 font-mono text-xs font-bold text-[#DC2626]">
+                          {partner.monogram} · {partner.industryCategory}
+                        </span>
+                        <span className="text-xs font-mono text-slate-500">
+                          {partner.engagementPeriod}
+                        </span>
                       </div>
-
-                      <div className="p-4 space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
-                          <span>{v.brand}</span>
-                          <span>
-                            {v.transmission} · {v.passengerCapacity} Kursi
-                          </span>
-                        </div>
-                        <h4 className="font-serif-display text-lg font-bold text-slate-900 line-clamp-1">
-                          {v.brand} {v.model}
-                        </h4>
-                        <p className="text-xs text-slate-600 line-clamp-2">
-                          {v.shortTaglineId || v.descriptionId}
-                        </p>
-                      </div>
+                      <h3 className="font-serif-display text-xl font-bold text-slate-900">
+                        {partner.companyName}
+                      </h3>
+                      <p className="text-xs font-bold text-[#DC2626]">
+                        {partner.collaborationTitle}
+                      </p>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {partner.collaborationDescription}
+                      </p>
                     </div>
 
-                    <div className="px-4 pb-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                      <div>
-                        <span className="block text-[10px] font-mono uppercase text-slate-400">
-                          PER HARI / TANGGAL
-                        </span>
-                        <span className="font-mono text-base font-bold text-[#DC2626]">
-                          {formatCurrencyIdr(getVehicleDailyIdr(v))}
-                        </span>
-                      </div>
-
+                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-mono text-slate-700 font-semibold">
+                        {partner.fleetScaleSummary}
+                      </span>
                       <button
                         type="button"
-                        aria-label={`View details for ${v.brand} ${v.model}`}
-                        onClick={() => {
-                          onSelectVehicle(v.id);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-red-50 group-hover:bg-[#DC2626] text-[#DC2626] group-hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                        onClick={() => onNavigate('partnership')}
+                        className="font-bold text-[#DC2626] hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
-                        <span>Detail</span>
+                        <span>Detail Portofolio</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* D. JENIS LAYANAN & KEUNGGULAN GOLDEN GEMILANG RENTCAR */}
-      <section className="py-16 lg:py-24 bg-[#F8FAFC] border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-          <div className="space-y-10">
-            <div className="max-w-3xl space-y-3">
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-[#DC2626]">
-                  PORTOFOLIO & JENIS LAYANAN
-                </span>
-                <span className="w-12 h-0.5 bg-[#DC2626]" />
+                ))}
               </div>
-              <h2 className="font-serif-display text-3xl sm:text-4xl font-bold text-slate-900">
-                Layanan Sewa Mobil Lengkap untuk{' '}
-                <span className="text-[#DC2626]">Keluarga, Wisata & Corporate</span>
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {SERVICES_DATA.map((srv) => (
-                <div
-                  key={srv.id}
-                  className="rounded-2xl bg-white border border-slate-200/90 hover:border-[#DC2626] overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="aspect-[4/4] bg-[#162840] overflow-hidden relative">
-                      <img
-                        src={srv.imageUrl}
-                        alt={srv.title}
-                        className="w-full h-full object-contain"
-                      />
-                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded bg-[#090A0F]/90 text-red-400 font-mono text-[10px] font-bold uppercase border border-red-500/30">
-                        {srv.segment === 'corporate' ? 'CORPORATE & LOGISTIK' : 'KELUARGA, VIP & WISATA'}
-                      </span>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredServices.map((srv) => (
+                  <div
+                    key={srv.id}
+                    className="rounded-2xl bg-white border border-slate-200/90 hover:border-[#DC2626] overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="aspect-[4/3] bg-[#162840] overflow-hidden relative">
+                        <img
+                          src={srv.imageUrl}
+                          alt={srv.title}
+                          className="w-full h-full object-contain"
+                        />
+                        <span className="absolute top-3 left-3 px-2.5 py-1 rounded bg-[#090A0F]/90 text-red-400 font-mono text-[10px] font-bold uppercase border border-red-500/30">
+                          {srv.segment === 'corporate'
+                            ? 'CORPORATE & LOGISTIK'
+                            : 'KELUARGA, VIP & WISATA'}
+                        </span>
+                      </div>
+                      <div className="p-6 space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-500">
+                          <span className="font-bold text-[#DC2626]">{srv.numberIndex}.</span>
+                          <span>{srv.rentalOptions.slice(0, 2).join(' · ')}</span>
+                        </div>
+                        <h3 className="font-serif-display text-xl font-bold text-slate-900">
+                          {srv.title}
+                        </h3>
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {srv.shortDescription}
+                        </p>
+                      </div>
                     </div>
-                    <div className="p-6 space-y-2.5">
-                      <h3 className="font-serif-display text-xl font-bold text-slate-900">
-                        {srv.title}
-                      </h3>
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        {srv.shortDescription}
-                      </p>
+                    <div className="px-6 pb-6 pt-3 border-t border-slate-100 flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('services')}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
+                      >
+                        <span>{srv.ctaLabel || 'Pelajari Selengkapnya'}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                      <a
+                        href={`https://wa.me/${CONTACT_INFORMATION.whatsappNumber}?text=${encodeURIComponent(
+                          `Halo Admin Golden Gemilang Rentcar, saya ingin menanyakan layanan ${srv.title}.`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-semibold text-slate-600 hover:text-[#DC2626]"
+                      >
+                        Chat WA
+                      </a>
                     </div>
                   </div>
-                  <div className="px-6 pb-6 pt-3 border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('services')}
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
-                    >
-                      <span>Pelajari Selengkapnya</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 6 Support Pillars */}
@@ -1273,12 +1443,13 @@ export const HomePage: React.FC<HomePageProps> = ({
       {/* G. TARGET PASAR & CLOSING CONTACT CTA */}
       <section className="py-16 lg:py-20 bg-gradient-to-b from-white to-red-50/40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-          {/* Target Pasar Cards */}
+          {/* Dynamic Target Pasar / Portfolio Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {INITIAL_PARTNER_RECORDS.map((partner) => (
+            {partners.slice(0, 4).map((partner) => (
               <div
                 key={partner.id}
-                className="p-5 rounded-2xl bg-white border border-slate-200/90 hover:border-red-300 shadow-2xs space-y-1.5"
+                onClick={() => onNavigate('partnership')}
+                className="p-5 rounded-2xl bg-white border border-slate-200/90 hover:border-red-300 shadow-2xs space-y-1.5 cursor-pointer transition-all"
               >
                 <span className="inline-block px-2.5 py-0.5 rounded bg-red-50 font-mono text-xs font-bold text-[#DC2626]">
                   {partner.monogram}

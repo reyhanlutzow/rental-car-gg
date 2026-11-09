@@ -4,6 +4,7 @@ import { CONTACT_INFORMATION, SERVICES_DATA } from '../data/mobilityData';
 import { PageRoute, ServiceItem, VehicleCategory } from '../types/mobility';
 
 interface ServicesPageProps {
+  services?: ServiceItem[];
   activeSegment: 'all' | 'corporate' | 'personal';
   onChangeSegment: (segment: 'all' | 'corporate' | 'personal') => void;
   onNavigate: (
@@ -17,12 +18,13 @@ interface ServicesPageProps {
 }
 
 export const ServicesPage: React.FC<ServicesPageProps> = ({
+  services = SERVICES_DATA,
   activeSegment,
   onChangeSegment,
   onNavigate,
 }) => {
-  const corporateServices = SERVICES_DATA.filter((s) => s.segment === 'corporate');
-  const personalServices = SERVICES_DATA.filter((s) => s.segment === 'personal');
+  const corporateServices = services.filter((s) => s.segment === 'corporate' || s.segment === 'both');
+  const personalServices = services.filter((s) => s.segment === 'personal' || s.segment === 'both');
 
   const buildDirectWhatsAppServiceLink = (service: ServiceItem) => {
     const text = `Halo Admin Golden Gemilang Rentcar (PT. Golden Gemilang Transindo), saya ingin menanyakan layanan ${service.title} (${service.rentalOptions.join(', ')}).`;
@@ -69,7 +71,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
                     : 'text-slate-200 hover:text-white'
                 }`}
               >
-                Semua Layanan ({SERVICES_DATA.length})
+                Semua Layanan ({services.length})
               </button>
               <button
                 type="button"

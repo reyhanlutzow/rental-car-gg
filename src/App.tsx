@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react';
 import {
+  INITIAL_HERO_STATS,
   INITIAL_NEWS_ARTICLES,
   INITIAL_PARTNER_RECORDS,
   INITIAL_VISITOR_DAILY_STATS,
   INITIAL_VISITOR_LOGS,
   PHYSICAL_VEHICLE_UNITS,
+  SERVICES_DATA,
   VEHICLE_MODELS,
   resolveAssetUrl,
 } from './data/mobilityData';
 import {
+  HeroStatItem,
   IndorentFleetCluster,
   Language,
   NewsArticle,
   PageRoute,
   PartnerRecord,
+  ServiceItem,
   SubmittedInquiryRecord,
   VehicleCategory,
   VehicleModel,
@@ -37,6 +41,9 @@ import { AdminAuthSession, AdminLoginPage } from './components/AdminLoginPage';
 const STORAGE_KEYS = {
   VEHICLES: 'golden_gemilang_vehicles_v4',
   NEWS: 'golden_gemilang_news_v4',
+  HERO_STATS: 'golden_gemilang_hero_stats_v4',
+  SERVICES: 'golden_gemilang_services_v4',
+  PARTNERS: 'golden_gemilang_partners_v4',
   VISITOR_STATS: 'golden_gemilang_visitor_stats_v4',
   VISITOR_LOGS: 'golden_gemilang_visitor_logs_v4',
   LANG: 'golden_gemilang_lang_v4',
@@ -117,6 +124,57 @@ export default function App() {
     return VEHICLE_MODELS;
   });
 
+  // Dynamic Hero Stats State (persisted for Admin Beranda Composition)
+  const [heroStats, setHeroStats] = useState<HeroStatItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.HERO_STATS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return INITIAL_HERO_STATS;
+  });
+
+  // Dynamic Services State (persisted for Admin Layanan CRUD)
+  const [services, setServices] = useState<ServiceItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.SERVICES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((s: ServiceItem) => ({
+            ...s,
+            imageUrl: resolveAssetUrl(s.imageUrl),
+          }));
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return SERVICES_DATA;
+  });
+
+  // Dynamic Partners / Portfolio State (persisted for Admin Portofolio CRUD)
+  const [partners, setPartners] = useState<PartnerRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.PARTNERS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return INITIAL_PARTNER_RECORDS;
+  });
+
   // Dynamic News Articles State (persisted for Admin CMS)
   const [newsArticles, setNewsArticles] = useState<NewsArticle[]>(() => {
     try {
@@ -163,7 +221,6 @@ export default function App() {
     return INITIAL_VISITOR_LOGS;
   });
 
-  const [partners, setPartners] = useState<PartnerRecord[]>(INITIAL_PARTNER_RECORDS);
   const [submittedInquiries, setSubmittedInquiries] = useState<
     SubmittedInquiryRecord[]
   >([]);
@@ -178,6 +235,30 @@ export default function App() {
       // ignore storage quota errors
     }
   }, [vehicles]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.HERO_STATS, JSON.stringify(heroStats));
+    } catch {
+      // ignore
+    }
+  }, [heroStats]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(services));
+    } catch {
+      // ignore
+    }
+  }, [services]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.PARTNERS, JSON.stringify(partners));
+    } catch {
+      // ignore
+    }
+  }, [partners]);
 
   useEffect(() => {
     try {
@@ -379,12 +460,45 @@ export default function App() {
         imageUrl: resolveAssetUrl(n.imageUrl),
       }));
 
+    const normalizeServices = (list: ServiceItem[]): ServiceItem[] =>
+      list.map((s) => ({
+        ...s,
+        imageUrl: resolveAssetUrl(s.imageUrl),
+      }));
+
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === STORAGE_KEYS.VEHICLES && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed) && parsed.length > 0) {
             setVehicles(normalizeVehicles(parsed));
+          }
+        } catch {
+          // ignore
+        }
+      } else if (e.key === STORAGE_KEYS.HERO_STATS && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setHeroStats(parsed);
+          }
+        } catch {
+          // ignore
+        }
+      } else if (e.key === STORAGE_KEYS.SERVICES && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setServices(normalizeServices(parsed));
+          }
+        } catch {
+          // ignore
+        }
+      } else if (e.key === STORAGE_KEYS.PARTNERS && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setPartners(parsed);
           }
         } catch {
           // ignore
@@ -412,10 +526,19 @@ export default function App() {
           if (!data || typeof data !== 'object') return;
           if (data.type === 'VEHICLES_UPDATED' && Array.isArray(data.payload)) {
             setVehicles(normalizeVehicles(data.payload));
+          } else if (data.type === 'HERO_STATS_UPDATED' && Array.isArray(data.payload)) {
+            setHeroStats(data.payload);
+          } else if (data.type === 'SERVICES_UPDATED' && Array.isArray(data.payload)) {
+            setServices(normalizeServices(data.payload));
+          } else if (data.type === 'PARTNERS_UPDATED' && Array.isArray(data.payload)) {
+            setPartners(data.payload);
           } else if (data.type === 'NEWS_UPDATED' && Array.isArray(data.payload)) {
             setNewsArticles(normalizeNews(data.payload));
           } else if (data.type === 'RESET_DEFAULT') {
             setVehicles(VEHICLE_MODELS);
+            setHeroStats(INITIAL_HERO_STATS);
+            setServices(SERVICES_DATA);
+            setPartners(INITIAL_PARTNER_RECORDS);
             setNewsArticles(INITIAL_NEWS_ARTICLES);
           }
         };
@@ -476,6 +599,72 @@ export default function App() {
     });
   };
 
+  const handleSaveHeroStats = (nextStats: HeroStatItem[]) => {
+    setHeroStats(nextStats);
+    try {
+      localStorage.setItem(STORAGE_KEYS.HERO_STATS, JSON.stringify(nextStats));
+    } catch {
+      // ignore
+    }
+    broadcastSync('HERO_STATS_UPDATED', nextStats);
+  };
+
+  const handleSaveService = (service: ServiceItem, isNew: boolean) => {
+    setServices((prev) => {
+      const next = isNew
+        ? [service, ...prev]
+        : prev.map((s) => (s.id === service.id ? service : s));
+      try {
+        localStorage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      broadcastSync('SERVICES_UPDATED', next);
+      return next;
+    });
+  };
+
+  const handleDeleteService = (serviceId: string) => {
+    setServices((prev) => {
+      const next = prev.filter((s) => s.id !== serviceId);
+      try {
+        localStorage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      broadcastSync('SERVICES_UPDATED', next);
+      return next;
+    });
+  };
+
+  const handleSavePartner = (partner: PartnerRecord, isNew: boolean) => {
+    setPartners((prev) => {
+      const next = isNew
+        ? [partner, ...prev]
+        : prev.map((p) => (p.id === partner.id ? partner : p));
+      try {
+        localStorage.setItem(STORAGE_KEYS.PARTNERS, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      broadcastSync('PARTNERS_UPDATED', next);
+      return next;
+    });
+  };
+
+  const handleDeletePartner = (partnerId: string) => {
+    setPartners((prev) => {
+      const next = prev.filter((p) => p.id !== partnerId);
+      try {
+        localStorage.setItem(STORAGE_KEYS.PARTNERS, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      broadcastSync('PARTNERS_UPDATED', next);
+      return next;
+    });
+  };
+
   const handleAddNewsArticle = (article: NewsArticle) => {
     setNewsArticles((prev) => {
       const next = [article, ...prev];
@@ -504,13 +693,13 @@ export default function App() {
 
   const handleSimulateVisitor = () => {
     const sampleCities = [
+      'Bekasi Utara',
+      'Tambun Utara',
+      'Cikarang',
+      'Jakarta Timur',
       'Jakarta Selatan',
-      'Surabaya',
-      'Bandung',
-      'Medan',
-      'Balikpapan',
-      'Semarang',
-      'Makassar',
+      'Karawang',
+      'Depok',
     ];
     const sampleSources: VisitorLogEntry['visitorSource'][] = [
       'Pencarian Organik (Google)',
@@ -521,8 +710,8 @@ export default function App() {
     const samplePages: { route: PageRoute; title: string }[] = [
       { route: 'vehicle-detail', title: 'Sewa Mobil Toyota Innova Reborn' },
       { route: 'fleet', title: 'Katalog Armada Kami (MPV & SUV)' },
-      { route: 'home', title: 'Beranda — Sewa Mobil untuk Perusahaan' },
-      { route: 'news', title: 'Berita & Artikel Mobilitas Korporat' },
+      { route: 'home', title: 'Beranda — Golden Gemilang Rentcar' },
+      { route: 'services', title: 'Layanan Sewa Lepas Kunci & Corporate' },
     ];
 
     const pickedPage = samplePages[Math.floor(Math.random() * samplePages.length)];
@@ -556,21 +745,28 @@ export default function App() {
 
   const handleResetDefaultData = () => {
     setVehicles(VEHICLE_MODELS);
+    setHeroStats(INITIAL_HERO_STATS);
+    setServices(SERVICES_DATA);
+    setPartners(INITIAL_PARTNER_RECORDS);
     setNewsArticles(INITIAL_NEWS_ARTICLES);
     setVisitorStats(INITIAL_VISITOR_DAILY_STATS);
     setVisitorLogs(INITIAL_VISITOR_LOGS);
     try {
       localStorage.removeItem(STORAGE_KEYS.VEHICLES);
+      localStorage.removeItem(STORAGE_KEYS.HERO_STATS);
+      localStorage.removeItem(STORAGE_KEYS.SERVICES);
+      localStorage.removeItem(STORAGE_KEYS.PARTNERS);
       localStorage.removeItem(STORAGE_KEYS.NEWS);
       localStorage.removeItem(STORAGE_KEYS.VISITOR_STATS);
       localStorage.removeItem(STORAGE_KEYS.VISITOR_LOGS);
     } catch {
       // ignore
     }
+    broadcastSync('RESET_DEFAULT');
   };
 
   const handleAddPartner = (newPartner: PartnerRecord) => {
-    setPartners((prev) => [newPartner, ...prev]);
+    handleSavePartner(newPartner, true);
   };
 
   const handleRecordInquiry = (record: SubmittedInquiryRecord) => {
@@ -604,10 +800,18 @@ export default function App() {
         vehicles={vehicles}
         units={PHYSICAL_VEHICLE_UNITS}
         newsArticles={newsArticles}
+        heroStats={heroStats}
+        services={services}
+        partners={partners}
         visitorStats={visitorStats}
         visitorLogs={visitorLogs}
         onSaveVehicle={handleSaveVehicle}
         onDeleteVehicle={handleDeleteVehicle}
+        onSaveHeroStats={handleSaveHeroStats}
+        onSaveService={handleSaveService}
+        onDeleteService={handleDeleteService}
+        onSavePartner={handleSavePartner}
+        onDeletePartner={handleDeletePartner}
         onAddNewsArticle={handleAddNewsArticle}
         onDeleteNewsArticle={handleDeleteNewsArticle}
         onSimulateVisitor={handleSimulateVisitor}
@@ -634,6 +838,9 @@ export default function App() {
             vehicles={vehicles}
             units={PHYSICAL_VEHICLE_UNITS}
             newsArticles={newsArticles}
+            heroStats={heroStats}
+            services={services}
+            partners={partners}
             lang={lang}
             onNavigate={(page) => handleNavigate(page)}
             onSelectVehicle={handleSelectVehicle}
@@ -652,6 +859,7 @@ export default function App() {
           currentPage === 'corporate-solutions' ||
           currentPage === 'personal-rental') && (
           <ServicesPage
+            services={services}
             activeSegment={
               currentPage === 'corporate-solutions'
                 ? 'corporate'

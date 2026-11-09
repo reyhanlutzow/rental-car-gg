@@ -20,14 +20,23 @@ import {
   Globe,
   ShieldCheck,
   ExternalLink,
+  Briefcase,
+  Wrench,
+  BarChart3,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import { AdminAuthSession } from './AdminLoginPage';
 import {
   FuelType,
+  HeroStatItem,
   IndorentFleetCluster,
   Language,
   NewsArticle,
   PageRoute,
+  PartnerRecord,
+  ServiceItem,
+  ServiceSubCategory,
   TransmissionType,
   VehicleCategory,
   VehicleModel,
@@ -35,7 +44,12 @@ import {
   VisitorDailyStat,
   VisitorLogEntry,
 } from '../types/mobility';
-import { GENERATED_IMAGES } from '../data/mobilityData';
+import {
+  GENERATED_IMAGES,
+  INITIAL_HERO_STATS,
+  INITIAL_PARTNER_RECORDS,
+  SERVICES_DATA,
+} from '../data/mobilityData';
 import {
   computeFleetWideTotals,
   computeModelInventorySummary,
@@ -53,10 +67,18 @@ interface AdminDashboardPageProps {
   vehicles: VehicleModel[];
   units: VehicleUnit[];
   newsArticles: NewsArticle[];
+  heroStats?: HeroStatItem[];
+  services?: ServiceItem[];
+  partners?: PartnerRecord[];
   visitorStats: VisitorDailyStat[];
   visitorLogs: VisitorLogEntry[];
   onSaveVehicle: (vehicle: VehicleModel, isNew: boolean) => void;
   onDeleteVehicle: (vehicleId: string) => void;
+  onSaveHeroStats?: (nextStats: HeroStatItem[]) => void;
+  onSaveService?: (service: ServiceItem, isNew: boolean) => void;
+  onDeleteService?: (serviceId: string) => void;
+  onSavePartner?: (partner: PartnerRecord, isNew: boolean) => void;
+  onDeletePartner?: (partnerId: string) => void;
   onAddNewsArticle: (article: NewsArticle) => void;
   onDeleteNewsArticle: (articleId: string) => void;
   onSimulateVisitor: () => void;
@@ -65,7 +87,14 @@ interface AdminDashboardPageProps {
   onNavigate: (page: PageRoute) => void;
 }
 
-type AdminTab = 'overview' | 'catalog' | 'units' | 'news';
+type AdminTab =
+  | 'overview'
+  | 'hero-stats'
+  | 'units'
+  | 'catalog'
+  | 'services'
+  | 'portfolio'
+  | 'news';
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   lang,
@@ -75,10 +104,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   vehicles,
   units,
   newsArticles,
+  heroStats = INITIAL_HERO_STATS,
+  services = SERVICES_DATA,
+  partners = INITIAL_PARTNER_RECORDS,
   visitorStats,
   visitorLogs,
   onSaveVehicle,
   onDeleteVehicle,
+  onSaveHeroStats,
+  onSaveService,
+  onDeleteService,
+  onSavePartner,
+  onDeletePartner,
   onAddNewsArticle,
   onDeleteNewsArticle,
   onSimulateVisitor,
@@ -107,7 +144,42 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [vTotalUnits, setVTotalUnits] = useState(25);
   const [vAvailableUnits, setVAvailableUnits] = useState(12);
   const [vDescId, setVDescId] = useState('');
-  const [vImageUrl, setVImageUrl] = useState<string>(GENERATED_IMAGES.executiveMpv);
+  const [vImageUrl, setVImageUrl] = useState<string>(GENERATED_IMAGES.innovaReborn);
+
+  // Hero Stat Form State (Statistik & Komposisi Angka Beranda)
+  const [editingStatId, setEditingStatId] = useState<string | null>(null);
+  const [statValueText, setStatValueText] = useState('');
+  const [statLabelId, setStatLabelId] = useState('');
+  const [statAccentColor, setStatAccentColor] = useState<'red' | 'white' | 'emerald'>('red');
+  const [statBindLive, setStatBindLive] = useState(false);
+
+  // Service Form State (Kelola Layanan)
+  const [editingService, setEditingService] = useState<ServiceItem | null>(null);
+  const [isAddingNewService, setIsAddingNewService] = useState(true);
+  const [srvTitle, setSrvTitle] = useState('');
+  const [srvSegment, setSrvSegment] = useState<'personal' | 'corporate' | 'both'>('personal');
+  const [srvSubCategory, setSrvSubCategory] = useState<ServiceSubCategory>('lepas-kunci');
+  const [srvNumberIndex, setSrvNumberIndex] = useState('05');
+  const [srvShortDesc, setSrvShortDesc] = useState('');
+  const [srvFullDesc, setSrvFullDesc] = useState('');
+  const [srvTargetCustomer, setSrvTargetCustomer] = useState('');
+  const [srvBenefitsText, setSrvBenefitsText] = useState('');
+  const [srvOptionsText, setSrvOptionsText] = useState('Sewa Harian, Paket Mingguan, Paket Bulanan');
+  const [srvCtaLabel, setSrvCtaLabel] = useState('Booking Layanan via WA');
+  const [srvImageUrl, setSrvImageUrl] = useState<string>(GENERATED_IMAGES.innovaReborn);
+
+  // Portfolio / Partner Form State (Kelola Portofolio)
+  const [editingPartner, setEditingPartner] = useState<PartnerRecord | null>(null);
+  const [isAddingNewPartner, setIsAddingNewPartner] = useState(true);
+  const [prtCompanyName, setPrtCompanyName] = useState('');
+  const [prtMonogram, setPrtMonogram] = useState('');
+  const [prtIndustry, setPrtIndustry] =
+    useState<PartnerRecord['industryCategory']>('Manufacturing & Logistics');
+  const [prtCollabTitle, setPrtCollabTitle] = useState('');
+  const [prtCollabDesc, setPrtCollabDesc] = useState('');
+  const [prtHighlight, setPrtHighlight] = useState('');
+  const [prtFleetScale, setPrtFleetScale] = useState('');
+  const [prtPeriod, setPrtPeriod] = useState('Kontrak Bulanan & Tahunan Corporate');
 
   // News Form State
   const [newsTitleId, setNewsTitleId] = useState('');
@@ -151,7 +223,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setVTotalUnits(20);
     setVAvailableUnits(15);
     setVDescId(
-      'Unit armada korporat generasi terbaru dengan efisiensi bahan bakar optimal dan dukungan layanan darurat 24 jam di 23 kota.'
+      'Unit armada korporat generasi terbaru dengan efisiensi bahan bakar optimal dan dukungan layanan darurat 24 jam.'
     );
     setVImageUrl(GENERATED_IMAGES.innovaReborn);
     setActiveTab('catalog');
@@ -371,19 +443,259 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     );
   };
 
-  // Quick unit adjuster in Total Units & Catalog tabs
-  const handleQuickAdjustUnits = (
-    vehicle: VehicleModel,
-    deltaTotal: number,
-    deltaAvailable: number
-  ) => {
-    const inv = computeModelInventorySummary(vehicle.id, units, vehicle);
-    const nextTotal = Math.max(0, inv.totalUnits + deltaTotal);
-    const nextAvail = Math.min(
-      nextTotal,
-      Math.max(0, inv.availableUnits + deltaAvailable)
+  // Hero Stats Handlers (Statistik & Komposisi Beranda)
+  const handleStartEditStat = (stat: HeroStatItem) => {
+    setEditingStatId(stat.id);
+    setStatValueText(stat.valueText);
+    setStatLabelId(stat.labelId);
+    setStatAccentColor(stat.accentColor);
+    setStatBindLive(Boolean(stat.bindToLiveFleet));
+  };
+
+  const handleStartAddStat = () => {
+    setEditingStatId(null);
+    setStatValueText('');
+    setStatLabelId('');
+    setStatAccentColor('red');
+    setStatBindLive(false);
+  };
+
+  const handleHeroStatSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveHeroStats) return;
+    if (!statValueText.trim() && !statBindLive) return;
+
+    if (editingStatId) {
+      const next = heroStats.map((item) =>
+        item.id === editingStatId
+          ? {
+              ...item,
+              valueText: statValueText.trim() || `${vehicles.length} Tipe`,
+              labelId: statLabelId.trim(),
+              labelEn: statLabelId.trim(),
+              accentColor: statAccentColor,
+              bindToLiveFleet: statBindLive,
+            }
+          : item
+      );
+      onSaveHeroStats(next);
+      showToast('Statistik Beranda berhasil diperbarui dan langsung tampil dengan animasi motion counter!');
+    } else {
+      const created: HeroStatItem = {
+        id: `HS-${Date.now().toString().slice(-4)}`,
+        valueText: statValueText.trim() || `${vehicles.length} Tipe`,
+        labelId: statLabelId.trim() || 'Informasi Layanan Golden Gemilang',
+        labelEn: statLabelId.trim() || 'Golden Gemilang Service Metric',
+        accentColor: statAccentColor,
+        bindToLiveFleet: statBindLive,
+      };
+      onSaveHeroStats([...heroStats, created]);
+      setEditingStatId(created.id);
+      showToast(`Item statistik baru "${created.valueText}" ditambahkan ke komposisi Beranda!`);
+    }
+  };
+
+  const handleMoveStat = (index: number, direction: -1 | 1) => {
+    if (!onSaveHeroStats) return;
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= heroStats.length) return;
+    const reordered = [...heroStats];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIndex, 0, moved);
+    onSaveHeroStats(reordered);
+    showToast('Urutan komposisi angka Beranda berhasil diperbarui!');
+  };
+
+  const handleDeleteStat = (statId: string) => {
+    if (!onSaveHeroStats || heroStats.length <= 1) return;
+    const next = heroStats.filter((s) => s.id !== statId);
+    onSaveHeroStats(next);
+    if (editingStatId === statId) {
+      handleStartAddStat();
+    }
+    showToast('Item statistik Beranda telah dihapus.');
+  };
+
+  // Service Management Handlers (Kelola Layanan)
+  const handleStartAddService = () => {
+    setIsAddingNewService(true);
+    setEditingService(null);
+    setSrvTitle('');
+    setSrvSegment('personal');
+    setSrvSubCategory('lepas-kunci');
+    setSrvNumberIndex(`0${services.length + 1}`);
+    setSrvShortDesc('');
+    setSrvFullDesc('');
+    setSrvTargetCustomer('Pelanggan Keluarga, Wisata & Operasional Perusahaan');
+    setSrvBenefitsText(
+      'Unit bersih & wangi siap jalan\nProses booking cepat via WhatsApp Admin\nSiaga layanan darurat 24 jam'
     );
-    handleSetExactUnits(vehicle, nextTotal, nextAvail);
+    setSrvOptionsText('Sewa Harian / Pertanggal, Paket Mingguan, Paket Bulanan');
+    setSrvCtaLabel('Pesan Layanan via WA');
+    setSrvImageUrl(GENERATED_IMAGES.innovaReborn);
+  };
+
+  const handleStartEditService = (srv: ServiceItem) => {
+    setIsAddingNewService(false);
+    setEditingService(srv);
+    setSrvTitle(srv.title);
+    setSrvSegment(srv.segment);
+    setSrvSubCategory(srv.subCategory || 'lepas-kunci');
+    setSrvNumberIndex(srv.numberIndex);
+    setSrvShortDesc(srv.shortDescription);
+    setSrvFullDesc(srv.fullDescription);
+    setSrvTargetCustomer(srv.targetCustomer);
+    setSrvBenefitsText(srv.benefits.join('\n'));
+    setSrvOptionsText(srv.rentalOptions.join(', '));
+    setSrvCtaLabel(srv.ctaLabel);
+    setSrvImageUrl(srv.imageUrl);
+  };
+
+  const handleServiceFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveService || !srvTitle.trim()) return;
+
+    const benefitsList = srvBenefitsText
+      .split('\n')
+      .map((b) => b.trim())
+      .filter(Boolean);
+    const optionsList = srvOptionsText
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean);
+
+    if (editingService && !isAddingNewService) {
+      const updated: ServiceItem = {
+        ...editingService,
+        title: srvTitle.trim(),
+        segment: srvSegment,
+        subCategory: srvSubCategory,
+        numberIndex: srvNumberIndex.trim() || '01',
+        shortDescription: srvShortDesc.trim() || srvFullDesc.trim().slice(0, 140),
+        fullDescription: srvFullDesc.trim() || srvShortDesc.trim(),
+        targetCustomer: srvTargetCustomer.trim() || 'Pelanggan Personal & Corporate',
+        benefits: benefitsList.length > 0 ? benefitsList : editingService.benefits,
+        rentalOptions: optionsList.length > 0 ? optionsList : editingService.rentalOptions,
+        ctaLabel: srvCtaLabel.trim() || 'Booking via WhatsApp',
+        imageUrl: srvImageUrl,
+      };
+      onSaveService(updated, false);
+      setEditingService(updated);
+      showToast(`Layanan "${updated.title}" berhasil diperbarui di Beranda & Halaman Layanan!`);
+    } else {
+      const created: ServiceItem = {
+        id: `srv-${Date.now().toString().slice(-4)}`,
+        title: srvTitle.trim(),
+        segment: srvSegment,
+        subCategory: srvSubCategory,
+        numberIndex: srvNumberIndex.trim() || `0${services.length + 1}`,
+        shortDescription: srvShortDesc.trim() || srvFullDesc.trim().slice(0, 140),
+        fullDescription: srvFullDesc.trim() || srvShortDesc.trim(),
+        targetCustomer: srvTargetCustomer.trim() || 'Pelanggan Personal & Corporate',
+        benefits:
+          benefitsList.length > 0
+            ? benefitsList
+            : [
+                'Unit terawat di Garasi Blok E7 No. 1 Panorama Bekasi Residence',
+                'Dukungan Admin WhatsApp 24 Jam',
+              ],
+        rentalOptions:
+          optionsList.length > 0
+            ? optionsList
+            : ['Sewa Harian', 'Paket Mingguan', 'Kontrak Bulanan'],
+        relevantCategories: ['MPV', 'SUV', 'City Car'],
+        imageUrl: srvImageUrl,
+        ctaLabel: srvCtaLabel.trim() || 'Booking via WhatsApp',
+        featuredOnHome: true,
+      };
+      onSaveService(created, true);
+      setIsAddingNewService(false);
+      setEditingService(created);
+      showToast(`Layanan baru "${created.title}" berhasil ditambahkan!`);
+    }
+  };
+
+  // Portfolio / Partner Management Handlers (Kelola Portofolio)
+  const handleStartAddPartner = () => {
+    setIsAddingNewPartner(true);
+    setEditingPartner(null);
+    setPrtCompanyName('');
+    setPrtMonogram('');
+    setPrtIndustry('Manufacturing & Logistics');
+    setPrtCollabTitle('');
+    setPrtCollabDesc('');
+    setPrtHighlight('Dukungan Perawatan Berkala & Unit Pengganti Siaga 24 Jam');
+    setPrtFleetScale('Innova Reborn, Avanza & SUV Operasional');
+    setPrtPeriod('Kontrak Bulanan & Tahunan Corporate');
+  };
+
+  const handleStartEditPartner = (partner: PartnerRecord) => {
+    setIsAddingNewPartner(false);
+    setEditingPartner(partner);
+    setPrtCompanyName(partner.companyName);
+    setPrtMonogram(partner.monogram);
+    setPrtIndustry(partner.industryCategory);
+    setPrtCollabTitle(partner.collaborationTitle);
+    setPrtCollabDesc(partner.collaborationDescription);
+    setPrtHighlight(partner.projectHighlight);
+    setPrtFleetScale(partner.fleetScaleSummary);
+    setPrtPeriod(partner.engagementPeriod);
+  };
+
+  const handlePartnerFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSavePartner || !prtCompanyName.trim()) return;
+
+    const autoMonogram =
+      prtMonogram.trim().toUpperCase().slice(0, 3) ||
+      prtCompanyName
+        .trim()
+        .split(/\s+/)
+        .map((w) => w[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 2) ||
+      'GG';
+
+    if (editingPartner && !isAddingNewPartner) {
+      const updated: PartnerRecord = {
+        ...editingPartner,
+        companyName: prtCompanyName.trim(),
+        monogram: autoMonogram,
+        industryCategory: prtIndustry,
+        collaborationTitle: prtCollabTitle.trim() || 'Layanan Sewa Armada Operasional & Keluarga',
+        collaborationDescription:
+          prtCollabDesc.trim() || editingPartner.collaborationDescription,
+        projectHighlight: prtHighlight.trim() || editingPartner.projectHighlight,
+        fleetScaleSummary: prtFleetScale.trim() || editingPartner.fleetScaleSummary,
+        engagementPeriod: prtPeriod.trim() || editingPartner.engagementPeriod,
+      };
+      onSavePartner(updated, false);
+      setEditingPartner(updated);
+      showToast(`Portofolio "${updated.companyName}" berhasil diperbarui!`);
+    } else {
+      const created: PartnerRecord = {
+        id: `PR-GGT-${Date.now().toString().slice(-3)}`,
+        companyName: prtCompanyName.trim(),
+        monogram: autoMonogram,
+        industryCategory: prtIndustry,
+        collaborationTitle:
+          prtCollabTitle.trim() || 'Kerja Sama Sewa Kendaraan & Transportasi',
+        collaborationDescription:
+          prtCollabDesc.trim() ||
+          'Penyediaan armada mobil bersih dan terawat dari PT. Golden Gemilang Transindo untuk menunjang mobilitas pelanggan.',
+        projectHighlight:
+          prtHighlight.trim() || 'Layanan Siaga 24 Jam & Unit Terawat',
+        fleetScaleSummary:
+          prtFleetScale.trim() || 'Armada 2 Baris, 3 Baris & VIP + Driver',
+        engagementPeriod: prtPeriod.trim() || 'Sewa Harian, Bulanan & Kontrak Corporate',
+        isPlaceholderTemplate: false,
+      };
+      onSavePartner(created, true);
+      setIsAddingNewPartner(false);
+      setEditingPartner(created);
+      showToast(`Portofolio baru "${created.companyName}" berhasil ditambahkan!`);
+    }
   };
 
   // Handle News Article Creation
@@ -397,7 +709,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       titleEn: newsTitleId.trim(),
       category: newsCategory,
       publishedAt: new Date().toISOString().slice(0, 10),
-      author: newsAuthor.trim() || 'Redaksi Indorent Aurora',
+      author: newsAuthor.trim() || 'Redaksi Golden Gemilang Rentcar',
       readTimeMinutes: Math.max(2, Math.ceil(newsContentId.length / 400)),
       imageUrl: newsImage,
       excerptId:
@@ -530,8 +842,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 mt-1">
                 {lang === 'id'
-                  ? 'Pantau trafik pengunjung website, kelola total unit armada di Garasi Blok E7 No. 1, publikasikan info promo, serta tambah/edit katalog mobil & harganya secara real-time.'
-                  : 'Track website visitors, manage total fleet units, publish news articles, and add/edit vehicle catalog items & pricing in real time.'}
+                  ? 'Kelola komposisi angka Beranda, stok unit, katalog mobil & harga, jenis layanan, portofolio mitra, hingga artikel berita secara real-time.'
+                  : 'Manage homepage stats, fleet stock, vehicle catalog & pricing, services, portfolio, and news articles in real time.'}
               </p>
             </div>
 
@@ -559,18 +871,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
 
           {/* 4 Top-Level KPI Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-8">
-            {/* 1. Visitor Tracking KPI */}
             <div className="p-5 rounded-2xl bg-[#12141D] border border-red-500/25 flex items-start justify-between">
               <div>
                 <span className="text-[11px] font-mono uppercase tracking-wider text-red-400 block">
-                  {lang === 'id' ? '1. PENGUNJUNG WEBSITE (7 HARI)' : '1. WEBSITE VISITORS (7D)'}
+                  1. PENGUNJUNG WEBSITE (7 HARI)
                 </span>
                 <span className="font-mono text-3xl font-bold text-white mt-1 block">
                   {total7DayVisitors.toLocaleString('id-ID')}
                 </span>
                 <span className="text-xs text-emerald-300 mt-1 block">
-                  +{todayVisitors.toLocaleString('id-ID')}{' '}
-                  {lang === 'id' ? 'pengunjung hari ini' : 'visitors today'} ·{' '}
+                  +{todayVisitors.toLocaleString('id-ID')} pengunjung hari ini ·{' '}
                   {total7DayPageViews.toLocaleString('id-ID')} views
                 </span>
               </div>
@@ -579,20 +889,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </div>
             </div>
 
-            {/* 2. Total Units KPI */}
             <div className="p-5 rounded-2xl bg-[#12141D] border border-red-500/25 flex items-start justify-between">
               <div>
                 <span className="text-[11px] font-mono uppercase tracking-wider text-red-400 block">
-                  {lang === 'id' ? '2. TOTAL UNIT ARMADA' : '2. TOTAL FLEET UNITS'}
+                  2. TOTAL UNIT ARMADA
                 </span>
                 <span className="font-mono text-3xl font-bold text-white mt-1 block">
                   {fleetTotals.totalUnits.toLocaleString('id-ID')} Unit
                 </span>
                 <span className="text-xs text-emerald-300 mt-1 block">
-                  {fleetTotals.availableUnits}{' '}
-                  {lang === 'id' ? 'tersedia' : 'available'} ·{' '}
-                  {fleetTotals.rentedOrAssignedUnits}{' '}
-                  {lang === 'id' ? 'disewa' : 'rented'}
+                  {fleetTotals.availableUnits} tersedia · {fleetTotals.rentedOrAssignedUnits} disewa
                 </span>
               </div>
               <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center">
@@ -600,19 +906,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </div>
             </div>
 
-            {/* 3. Vehicle Catalog Models KPI */}
             <div className="p-5 rounded-2xl bg-[#12141D] border border-red-500/25 flex items-start justify-between">
               <div>
                 <span className="text-[11px] font-mono uppercase tracking-wider text-red-400 block">
-                  {lang === 'id' ? '3. KATALOG MOBIL & HARGA' : '3. VEHICLE CATALOG'}
+                  3. KATALOG MOBIL & HARGA
                 </span>
                 <span className="font-mono text-3xl font-bold text-white mt-1 block">
                   {vehicles.length} Tipe
                 </span>
                 <span className="text-xs text-slate-300 mt-1 block">
-                  {lang === 'id'
-                    ? 'Mulai Rp 425rb - Rp 3,0jt / hari'
-                    : 'Active IDR Daily & Monthly Rates'}
+                  Mulai Rp 425rb - Rp 3,0jt / hari
                 </span>
               </div>
               <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center">
@@ -620,46 +923,54 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </div>
             </div>
 
-            {/* 4. News Articles KPI */}
             <div className="p-5 rounded-2xl bg-[#12141D] border border-red-500/25 flex items-start justify-between">
               <div>
                 <span className="text-[11px] font-mono uppercase tracking-wider text-red-400 block">
-                  {lang === 'id' ? '4. ARTIKEL & BERITA' : '4. NEWS ARTICLES'}
+                  4. LAYANAN & PORTOFOLIO
                 </span>
                 <span className="font-mono text-3xl font-bold text-white mt-1 block">
-                  {newsArticles.length} Artikel
+                  {services.length} Layanan · {partners.length} Mitra
                 </span>
                 <span className="text-xs text-red-300 mt-1 block">
-                  {lang === 'id'
-                    ? 'Tampil langsung di Beranda & Berita'
-                    : 'Live on Home & News Portal'}
+                  {heroStats.length} Statistik Beranda Aktif
                 </span>
               </div>
               <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-300 flex items-center justify-center">
-                <Newspaper className="w-5 h-5" />
+                <Briefcase className="w-5 h-5" />
               </div>
             </div>
           </div>
 
-          {/* 4 Admin Module Navigation Tabs */}
+          {/* 7 Admin Module Navigation Tabs */}
           <div className="flex flex-wrap gap-2 mt-8" role="tablist">
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'overview'}
               onClick={() => setActiveTab('overview')}
-              className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'overview'
-                  ? 'bg-[#0284C7] text-white shadow-md'
+                  ? 'bg-[#DC2626] text-white shadow-md'
                   : 'bg-white/8 text-slate-300 hover:bg-white/15'
               }`}
             >
               <Users className="w-4 h-4" />
-              <span>
-                {lang === 'id'
-                  ? '1. Track Pengunjung Website'
-                  : '1. Website Visitor Tracker'}
-              </span>
+              <span>1. Track Pengunjung</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'hero-stats'}
+              onClick={() => setActiveTab('hero-stats')}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                activeTab === 'hero-stats'
+                  ? 'bg-[#DC2626] text-white shadow-md'
+                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>2. Angka & Komposisi Beranda ({heroStats.length})</span>
             </button>
 
             <button
@@ -667,18 +978,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               role="tab"
               aria-selected={activeTab === 'units'}
               onClick={() => setActiveTab('units')}
-              className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'units'
-                  ? 'bg-[#0284C7] text-white shadow-md'
+                  ? 'bg-[#DC2626] text-white shadow-md'
                   : 'bg-white/8 text-slate-300 hover:bg-white/15'
               }`}
             >
               <Layers className="w-4 h-4" />
-              <span>
-                {lang === 'id'
-                  ? `2. Total Unit Armada (${fleetTotals.totalUnits})`
-                  : `2. Total Fleet Units (${fleetTotals.totalUnits})`}
-              </span>
+              <span>3. Stok Unit Armada ({fleetTotals.totalUnits})</span>
             </button>
 
             <button
@@ -686,18 +993,44 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               role="tab"
               aria-selected={activeTab === 'catalog'}
               onClick={() => setActiveTab('catalog')}
-              className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'catalog'
-                  ? 'bg-[#0284C7] text-white shadow-md'
+                  ? 'bg-[#DC2626] text-white shadow-md'
                   : 'bg-white/8 text-slate-300 hover:bg-white/15'
               }`}
             >
               <CarFront className="w-4 h-4" />
-              <span>
-                {lang === 'id'
-                  ? '3. Kelola Katalog Mobil & Harga'
-                  : '3. Manage Vehicle Catalog & Prices'}
-              </span>
+              <span>4. Kelola Katalog & Harga ({vehicles.length})</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'services'}
+              onClick={() => setActiveTab('services')}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                activeTab === 'services'
+                  ? 'bg-[#DC2626] text-white shadow-md'
+                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+              }`}
+            >
+              <Wrench className="w-4 h-4" />
+              <span>5. Kelola Layanan ({services.length})</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'portfolio'}
+              onClick={() => setActiveTab('portfolio')}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                activeTab === 'portfolio'
+                  ? 'bg-[#DC2626] text-white shadow-md'
+                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+              }`}
+            >
+              <Briefcase className="w-4 h-4" />
+              <span>6. Kelola Portofolio ({partners.length})</span>
             </button>
 
             <button
@@ -705,18 +1038,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               role="tab"
               aria-selected={activeTab === 'news'}
               onClick={() => setActiveTab('news')}
-              className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'news'
-                  ? 'bg-[#0284C7] text-white shadow-md'
+                  ? 'bg-[#DC2626] text-white shadow-md'
                   : 'bg-white/8 text-slate-300 hover:bg-white/15'
               }`}
             >
               <Newspaper className="w-4 h-4" />
-              <span>
-                {lang === 'id'
-                  ? '4. Tambah & Kelola Artikel News'
-                  : '4. Add & Manage News Articles'}
-              </span>
+              <span>7. Kelola Berita ({newsArticles.length})</span>
             </button>
           </div>
         </div>
@@ -747,33 +1076,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         {activeTab === 'overview' && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* 7-Day Visitor Bar Chart */}
               <div className="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-serif-display text-xl font-bold text-slate-900">
-                      {lang === 'id'
-                        ? 'Grafik Pengunjung Website (7 Hari Terakhir)'
-                        : 'Daily Website Visitors & Pageviews (Last 7 Days)'}
+                      Grafik Pengunjung Website (7 Hari Terakhir)
                     </h2>
                     <p className="text-xs text-slate-500">
-                      {lang === 'id'
-                        ? 'Data diperbarui otomatis setiap kali pengunjung membuka halaman.'
-                        : 'Automatically tracks visitor sessions and pageviews in real time.'}
+                      Data diperbarui otomatis setiap kali pengunjung membuka halaman.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={onSimulateVisitor}
-                    className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-[#0284C7] text-xs font-bold cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-[#DC2626] text-xs font-bold cursor-pointer"
                   >
-                    {lang === 'id'
-                      ? '+ Catat Kunjungan Baru'
-                      : '+ Record New Visit'}
+                    + Catat Kunjungan Baru
                   </button>
                 </div>
 
-                {/* Visual Bar Chart */}
                 <div className="grid grid-cols-7 gap-3 items-end h-52 pt-6 px-2 border-b border-slate-200">
                   {visitorStats.map((stat) => {
                     const heightPct = Math.max(
@@ -785,11 +1106,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         key={stat.dateLabel}
                         className="flex flex-col items-center justify-end h-full gap-2"
                       >
-                        <span className="font-mono text-[11px] font-bold text-[#0284C7]">
+                        <span className="font-mono text-[11px] font-bold text-[#DC2626]">
                           {stat.visitors}
                         </span>
                         <div
-                          className="w-full max-w-[42px] rounded-t-lg bg-gradient-to-t from-[#041226] to-[#0284C7] transition-all"
+                          className="w-full max-w-[42px] rounded-t-lg bg-gradient-to-t from-[#090A0F] to-[#DC2626] transition-all"
                           style={{ height: `${heightPct}%` }}
                           title={`${stat.dateLabel}: ${stat.visitors} pengunjung, ${stat.pageViews} pageviews`}
                         />
@@ -804,13 +1125,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 </div>
               </div>
 
-              {/* Top Pages & Traffic Sources */}
               <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-6">
                 <div>
                   <h3 className="font-serif-display text-lg font-bold text-slate-900">
-                    {lang === 'id'
-                      ? 'Halaman Paling Banyak Dikunjungi'
-                      : 'Top Visited Pages'}
+                    Halaman Paling Banyak Dikunjungi
                   </h3>
                   <div className="space-y-3 mt-4">
                     {[
@@ -822,19 +1140,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       },
                       {
                         page: '/',
-                        label: 'Beranda — Sewa Mobil Perusahaan',
+                        label: 'Beranda — Golden Gemilang Rentcar',
                         pct: 28,
                         views: '1.920 views',
                       },
                       {
                         page: '/armada',
-                        label: 'Katalog Armada Lengkap',
+                        label: 'Katalog Armada & Harga Lengkap',
                         pct: 18,
                         views: '1.210 views',
                       },
                       {
-                        page: '/berita',
-                        label: 'Berita & Artikel Korporat',
+                        page: '/layanan',
+                        label: 'Layanan Lepas Kunci, +Supir & Corporate',
                         pct: 12,
                         views: '815 views',
                       },
@@ -850,7 +1168,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         </div>
                         <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                           <div
-                            className="h-full bg-[#0284C7] rounded-full"
+                            className="h-full bg-[#DC2626] rounded-full"
                             style={{ width: `${row.pct}%` }}
                           />
                         </div>
@@ -858,54 +1176,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     ))}
                   </div>
                 </div>
-
-                <div className="pt-4 border-t border-slate-100">
-                  <h4 className="text-xs font-mono uppercase tracking-wider text-slate-400 font-bold mb-3">
-                    {lang === 'id' ? 'SUMBER TRAFIK PENGUNJUNG' : 'TRAFFIC SOURCES'}
-                  </h4>
-                  <div className="grid grid-cols-2 gap-2.5 text-xs">
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                      <span className="text-slate-400 block">Google Organic</span>
-                      <span className="font-mono font-bold text-sm text-slate-900">
-                        48.5%
-                      </span>
-                    </div>
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                      <span className="text-slate-400 block">Direct Corporate</span>
-                      <span className="font-mono font-bold text-sm text-slate-900">
-                        29.2%
-                      </span>
-                    </div>
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                      <span className="text-slate-400 block">WhatsApp Concierge</span>
-                      <span className="font-mono font-bold text-sm text-slate-900">
-                        14.8%
-                      </span>
-                    </div>
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                      <span className="text-slate-400 block">LinkedIn B2B</span>
-                      <span className="font-mono font-bold text-sm text-slate-900">
-                        7.5%
-                      </span>
-                    </div>
-                  </div>
-                </div>
               </div>
             </div>
 
-            {/* Live Visitor Log Table */}
             <div className="p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-serif-display text-lg font-bold text-slate-900">
-                    {lang === 'id'
-                      ? 'Log Aktivitas Pengunjung Real-Time'
-                      : 'Real-Time Visitor Session Log'}
+                    Log Aktivitas Pengunjung Real-Time
                   </h3>
                   <p className="text-xs text-slate-500">
-                    {lang === 'id'
-                      ? 'Menampilkan riwayat kunjungan halaman secara langsung.'
-                      : 'Displays live page visits across the application.'}
+                    Menampilkan riwayat kunjungan halaman secara langsung.
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-mono font-semibold">
@@ -935,7 +1216,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         <td className="py-2.5 px-4 font-mono text-slate-500">
                           {log.timestamp}
                         </td>
-                        <td className="py-2.5 px-4 font-semibold text-[#0284C7]">
+                        <td className="py-2.5 px-4 font-semibold text-[#DC2626]">
                           {log.pageTitle}
                         </td>
                         <td className="py-2.5 px-4 text-slate-700">{log.cityLocation}</td>
@@ -954,10 +1235,253 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           </div>
         )}
 
-        {/* TAB 2: TOTAL UNIT & INVENTARIS ARMADA */}
+        {/* TAB 2: KELOLA ANGKA & KOMPOSISI STATISTIK BERANDA (HERO STATS) */}
+        {activeTab === 'hero-stats' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left Column: Form Edit / Tambah Statistik Beranda */}
+            <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#DC2626] font-bold block">
+                    {editingStatId ? `EDIT ITEM STATISTIK: ${editingStatId}` : 'TAMBAH ANGKA BERANDA BARU'}
+                  </span>
+                  <h2 className="font-serif-display text-xl font-bold text-slate-900">
+                    {editingStatId
+                      ? 'Ubah Angka / Label Statistik Beranda'
+                      : 'Tambah Item Statistik Beranda'}
+                  </h2>
+                </div>
+                {editingStatId && (
+                  <button
+                    type="button"
+                    onClick={handleStartAddStat}
+                    className="text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
+                  >
+                    + Item Baru
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handleHeroStatSubmit} className="space-y-4 text-xs">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={statBindLive}
+                      onChange={(e) => setStatBindLive(e.target.checked)}
+                      className="rounded text-[#DC2626] focus:ring-[#DC2626]"
+                    />
+                    <span>Hubungkan Otomatis ke Total Tipe & Stok Armada Live</span>
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Jika dicentang, angka akan otomatis menampilkan <strong>{vehicles.length} Tipe</strong> dan sub-label <strong>{fleetTotals.availableUnits} Ready / {fleetTotals.totalUnits} Total Unit</strong>.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Angka / Teks Utama (Motion Counter) *
+                  </label>
+                  <input
+                    type="text"
+                    required={!statBindLive}
+                    disabled={statBindLive}
+                    value={statBindLive ? `${vehicles.length} Tipe` : statValueText}
+                    onChange={(e) => setStatValueText(e.target.value)}
+                    placeholder="Contoh: Est. 2023, 425rb, Blok F8/12A, 24 Jam"
+                    className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-slate-900 font-bold focus:outline-none focus:border-[#DC2626] disabled:bg-slate-100"
+                  />
+                  <span className="text-[10px] text-slate-500 mt-1 block">
+                    Angka di dalam teks (seperti 2023, 425, 24) akan otomatis memiliki efek animasi Motion Counter saat Beranda dibuka.
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Keterangan / Sub-Label di Bawah Angka *
+                  </label>
+                  <input
+                    type="text"
+                    required={!statBindLive}
+                    disabled={statBindLive}
+                    value={
+                      statBindLive
+                        ? `${fleetTotals.availableUnits} Ready / ${fleetTotals.totalUnits} Total Unit`
+                        : statLabelId
+                    }
+                    onChange={(e) => setStatLabelId(e.target.value)}
+                    placeholder="Contoh: PT. Golden Gemilang Transindo"
+                    className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626] disabled:bg-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Warna Aksen Angka Utama
+                  </label>
+                  <select
+                    value={statAccentColor}
+                    onChange={(e) =>
+                      setStatAccentColor(e.target.value as 'red' | 'white' | 'emerald')
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                  >
+                    <option value="red">Merah Golden Gemilang (Red Accent)</option>
+                    <option value="white">Putih Bersih (White)</option>
+                    <option value="emerald">Hijau Emerald (Emerald)</option>
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 px-5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    {editingStatId
+                      ? 'Simpan Perubahan Statistik Beranda'
+                      : '+ Tambahkan ke Komposisi Beranda'}
+                  </span>
+                </button>
+              </form>
+            </div>
+
+            {/* Right Column: Live Composition & Reorder List */}
+            <div className="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-serif-display text-xl font-bold text-slate-900">
+                    Komposisi Angka Statistik Hero Beranda ({heroStats.length} Kolom)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Klik <strong>Edit</strong> untuk mengubah angka/teks, atau gunakan tombol panah untuk mengatur urutan komposisi tampilan di Beranda.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('home')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 text-[#DC2626]" />
+                  <span>Preview Motion Counter di Beranda</span>
+                </button>
+              </div>
+
+              {/* Live Dark Preview Banner */}
+              <div className="p-5 rounded-2xl bg-[#090A0F] text-white border border-red-500/30 grid grid-cols-2 sm:grid-cols-3 gap-4">
+                {heroStats.map((st) => {
+                  const val = st.bindToLiveFleet ? `${vehicles.length} Tipe` : st.valueText;
+                  const lbl = st.bindToLiveFleet
+                    ? `${fleetTotals.availableUnits} Ready / ${fleetTotals.totalUnits} Total Unit`
+                    : st.labelId;
+                  return (
+                    <div key={st.id} className="p-3 rounded-xl bg-white/5 border border-white/10">
+                      <span
+                        className={`font-serif-display text-xl font-bold block ${
+                          st.accentColor === 'red'
+                            ? 'text-red-400'
+                            : st.accentColor === 'emerald'
+                            ? 'text-emerald-400'
+                            : 'text-white'
+                        }`}
+                      >
+                        {val}
+                      </span>
+                      <span
+                        className={`text-[11px] mt-0.5 block ${
+                          st.bindToLiveFleet ? 'text-emerald-400 font-semibold' : 'text-slate-300'
+                        }`}
+                      >
+                        {lbl}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Editable Item List with Reorder Controls */}
+              <div className="space-y-3">
+                {heroStats.map((stat, idx) => {
+                  const isEditing = editingStatId === stat.id;
+                  return (
+                    <div
+                      key={stat.id}
+                      className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        isEditing
+                          ? 'bg-red-50/60 border-[#DC2626]'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="w-7 h-7 rounded-lg bg-[#090A0F] text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-serif-display text-base font-bold text-slate-900">
+                              {stat.bindToLiveFleet ? `${vehicles.length} Tipe (Live)` : stat.valueText}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px] text-slate-600">
+                              Warna: {stat.accentColor}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            {stat.bindToLiveFleet
+                              ? `${fleetTotals.availableUnits} Ready / ${fleetTotals.totalUnits} Total Unit`
+                              : stat.labelId}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 self-end sm:self-center">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveStat(idx, -1)}
+                          title="Geser ke Kiri / Atas"
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === heroStats.length - 1}
+                          onClick={() => handleMoveStat(idx, 1)}
+                          title="Geser ke Kanan / Bawah"
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 cursor-pointer"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditStat(stat)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-[#DC2626] text-[#DC2626] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        {heroStats.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteStat(stat.id)}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                            title="Hapus Item"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: TOTAL UNIT & INVENTARIS ARMADA */}
         {activeTab === 'units' && (
           <div className="space-y-6">
-            {/* Cluster Breakdown Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               {(['MPV', 'SUV', 'Luxury', 'EV', 'Niaga'] as IndorentFleetCluster[]).map(
                 (cl) => {
@@ -972,7 +1496,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-2"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="px-2.5 py-0.5 rounded bg-[#041226] text-sky-300 font-mono text-xs font-bold">
+                        <span className="px-2.5 py-0.5 rounded bg-[#090A0F] text-red-400 font-mono text-xs font-bold">
                           {cl}
                         </span>
                         <span className="text-xs text-slate-400 font-mono">
@@ -983,8 +1507,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         {data.units} Unit
                       </p>
                       <p className="text-xs text-emerald-600 font-semibold">
-                        {data.available}{' '}
-                        {lang === 'id' ? 'unit siap sewa' : 'units available'}
+                        {data.available} unit siap sewa
                       </p>
                     </div>
                   );
@@ -992,19 +1515,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               )}
             </div>
 
-            {/* Interactive Unit Stock Table per Vehicle Model */}
             <div className="p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-serif-display text-xl font-bold text-slate-900">
-                    {lang === 'id'
-                      ? `Rincian Stok & Total Unit Armada per Tipe Mobil (Ready: ${fleetTotals.availableUnits} / Total: ${fleetTotals.totalUnits} Unit)`
-                      : `Fleet Unit Inventory by Vehicle Model (Total: ${fleetTotals.totalUnits} Units)`}
+                    Rincian Stok & Total Unit Armada per Tipe Mobil (Ready: {fleetTotals.availableUnits} / Total: {fleetTotals.totalUnits} Unit)
                   </h2>
                   <p className="text-xs text-slate-500">
-                    {lang === 'id'
-                      ? 'Ketik angka langsung atau gunakan tombol - / + untuk mengubah Total Unit maupun Unit Siap Sewa. Perubahan otomatis tersimpan ke Katalog Depan.'
-                      : 'Type directly or use - / + buttons to update Total Units or Available Units.'}
+                    Ketik angka langsung atau gunakan tombol - / + untuk mengubah Total Unit maupun Unit Siap Sewa. Perubahan otomatis tersimpan ke Katalog Depan.
                   </p>
                 </div>
                 <button
@@ -1047,7 +1565,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               {v.indorentCluster || 'MPV'}
                             </span>
                           </td>
-                          {/* Direct Total Units Control */}
                           <td className="py-3 px-3">
                             <div className="inline-flex items-center gap-1">
                               <button
@@ -1063,7 +1580,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                   )
                                 }
                                 className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold flex items-center justify-center cursor-pointer"
-                                title="Kurangi Total Unit"
                               >
                                 -
                               </button>
@@ -1092,13 +1608,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                   )
                                 }
                                 className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold flex items-center justify-center cursor-pointer"
-                                title="Tambah Total Unit"
                               >
                                 +
                               </button>
                             </div>
                           </td>
-                          {/* Direct Available (Ready) Units Control */}
                           <td className="py-3 px-3">
                             <div className="inline-flex items-center gap-1">
                               <button
@@ -1111,7 +1625,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                   )
                                 }
                                 className="w-6 h-6 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-mono font-bold flex items-center justify-center cursor-pointer"
-                                title="Kurangi Unit Ready"
                               >
                                 -
                               </button>
@@ -1142,7 +1655,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                   )
                                 }
                                 className="w-6 h-6 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-mono font-bold flex items-center justify-center cursor-pointer"
-                                title="Tambah Unit Ready"
                               >
                                 +
                               </button>
@@ -1194,10 +1706,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           </div>
         )}
 
-        {/* TAB 3: KELOLA KATALOG MOBIL & HARGA (ADD / EDIT VEHICLE & PRICE) */}
+        {/* TAB 4: KELOLA KATALOG MOBIL & HARGA */}
         {activeTab === 'catalog' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left Column: Add / Edit Form */}
             <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-5">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
@@ -1209,9 +1720,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   <h2 className="font-serif-display text-xl font-bold text-slate-900">
                     {editingVehicle && !isAddingNewVehicle
                       ? `Edit ${editingVehicle.brand} ${editingVehicle.model}`
-                      : lang === 'id'
-                      ? 'Tambah Mobil & Harga Sewa Baru'
-                      : 'Add New Vehicle & Pricing'}
+                      : 'Tambah Mobil & Harga Sewa Baru'}
                   </h2>
                 </div>
                 {editingVehicle && (
@@ -1307,7 +1816,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   </div>
                 </div>
 
-                {/* Price Inputs in IDR */}
                 <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-red-50/70 border border-red-200">
                   <div>
                     <label className="block font-bold text-[#DC2626] mb-1">
@@ -1345,7 +1853,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   </div>
                 </div>
 
-                {/* Unit Counts */}
                 <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
                   <div>
                     <label className="block font-bold text-slate-800 mb-1">
@@ -1386,7 +1893,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   </div>
                 </div>
 
-                {/* Specs */}
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
@@ -1433,7 +1939,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   </div>
                 </div>
 
-                {/* Image Poster Selector with all 25 VehicleGG*.jpg options */}
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Poster Katalog Kendaraan (VehicleGG)
@@ -1498,7 +2003,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </form>
             </div>
 
-            {/* Right Column: Live Vehicle Catalog & Pricing Table */}
             <div className="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1586,7 +2090,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
-                        {/* Inline Quick Stock Adjuster right in Catalog Tab */}
                         <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200">
                           <span className="text-[10px] font-mono text-slate-500 mr-0.5">
                             Stok:
@@ -1600,7 +2103,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                 Math.max(0, inv.availableUnits - 1)
                               )
                             }
-                            title="Kurangi 1 Unit Ready"
                             className="w-6 h-6 rounded bg-white hover:bg-rose-50 border border-slate-200 text-slate-700 hover:text-rose-600 font-mono font-bold text-xs flex items-center justify-center cursor-pointer"
                           >
                             -
@@ -1617,7 +2119,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                                 inv.availableUnits + 1
                               )
                             }
-                            title="Tambah 1 Unit Ready"
                             className="w-6 h-6 rounded bg-white hover:bg-emerald-50 border border-slate-200 text-slate-700 hover:text-emerald-600 font-mono font-bold text-xs flex items-center justify-center cursor-pointer"
                           >
                             +
@@ -1664,19 +2165,587 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           </div>
         )}
 
-        {/* TAB 4: TAMBAH & KELOLA ARTIKEL NEWS */}
+        {/* TAB 5: KELOLA LAYANAN (ADD / EDIT / DELETE SERVICE ITEMS) */}
+        {activeTab === 'services' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left Form */}
+            <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#DC2626] font-bold block">
+                    {editingService && !isAddingNewService
+                      ? `EDIT LAYANAN: ${editingService.id}`
+                      : 'TAMBAH LAYANAN BARU'}
+                  </span>
+                  <h2 className="font-serif-display text-xl font-bold text-slate-900">
+                    {editingService && !isAddingNewService
+                      ? `Edit ${editingService.title}`
+                      : 'Tambah Jenis Layanan Sewa Mobil'}
+                  </h2>
+                </div>
+                {editingService && !isAddingNewService && (
+                  <button
+                    type="button"
+                    onClick={handleStartAddService}
+                    className="text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
+                  >
+                    + Layanan Baru
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handleServiceFormSubmit} className="space-y-4 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Nama / Judul Layanan *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={srvTitle}
+                    onChange={(e) => setSrvTitle(e.target.value)}
+                    placeholder="Contoh: Sewa Mobil Lepas Kunci 24 Jam"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Segmen
+                    </label>
+                    <select
+                      value={srvSegment}
+                      onChange={(e) =>
+                        setSrvSegment(
+                          e.target.value as 'personal' | 'corporate' | 'both'
+                        )
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                    >
+                      <option value="personal">Personal & Keluarga</option>
+                      <option value="corporate">Corporate (B2B)</option>
+                      <option value="both">Semua Segmen</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Filter Sub-Kategori Beranda
+                    </label>
+                    <select
+                      value={srvSubCategory}
+                      onChange={(e) =>
+                        setSrvSubCategory(e.target.value as ServiceSubCategory)
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                    >
+                      <option value="lepas-kunci">Lepas Kunci & Harian</option>
+                      <option value="plus-driver">Dengan Supir & VIP</option>
+                      <option value="bandara-wisata">PP Bandara & Wisata</option>
+                      <option value="corporate-logistik">Bulanan & Corporate</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Nomor Urut
+                    </label>
+                    <input
+                      type="text"
+                      value={srvNumberIndex}
+                      onChange={(e) => setSrvNumberIndex(e.target.value)}
+                      placeholder="01"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Ringkasan Singkat (Tampil di Beranda) *
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={srvShortDesc}
+                    onChange={(e) => setSrvShortDesc(e.target.value)}
+                    placeholder="Ringkasan layanan dalam 1-2 kalimat..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Deskripsi Lengkap (Halaman Layanan)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={srvFullDesc}
+                    onChange={(e) => setSrvFullDesc(e.target.value)}
+                    placeholder="Penjelasan lengkap cakupan layanan..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Target Pelanggan
+                    </label>
+                    <input
+                      type="text"
+                      value={srvTargetCustomer}
+                      onChange={(e) => setSrvTargetCustomer(e.target.value)}
+                      placeholder="Keluarga, Wisatawan & Perusahaan"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Label Tombol CTA
+                    </label>
+                    <input
+                      type="text"
+                      value={srvCtaLabel}
+                      onChange={(e) => setSrvCtaLabel(e.target.value)}
+                      placeholder="Booking via WA"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Opsi Paket Sewa (Pisahkan dengan koma)
+                  </label>
+                  <input
+                    type="text"
+                    value={srvOptionsText}
+                    onChange={(e) => setSrvOptionsText(e.target.value)}
+                    placeholder="Sewa Harian, Paket Mingguan, Paket Bulanan"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Keunggulan Layanan (Satu baris per poin)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={srvBenefitsText}
+                    onChange={(e) => setSrvBenefitsText(e.target.value)}
+                    placeholder="Harga mulai Rp 425rb/hari&#10;Proses cepat via WhatsApp"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Poster Gambar Layanan
+                  </label>
+                  <select
+                    value={srvImageUrl}
+                    onChange={(e) => setSrvImageUrl(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                  >
+                    <option value={GENERATED_IMAGES.brioRs}>Honda Brio RS (Lepas Kunci 2 Baris)</option>
+                    <option value={GENERATED_IMAGES.innovaZenix}>Innova Zenix Hybrid (+Supir / Keluarga)</option>
+                    <option value={GENERATED_IMAGES.xpanderUltimate}>Xpander Ultimate (Antar Jemput Bandara)</option>
+                    <option value={GENERATED_IMAGES.hiaceCommuter}>Hiace Commuter + Driver (Wisata)</option>
+                    <option value={GENERATED_IMAGES.innovaReborn}>Innova Reborn (Kontrak Corporate)</option>
+                    <option value={GENERATED_IMAGES.fortunerGrSport}>Fortuner GR Sport (VIP Eksekutif)</option>
+                    <option value={GENERATED_IMAGES.pajeroDakar}>Pajero Sport Dakar (Komersil & Logistik)</option>
+                    <option value={GENERATED_IMAGES.alphardDriver}>New Alphard + Driver (Luxury VIP)</option>
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 px-5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    {editingService && !isAddingNewService
+                      ? 'Simpan Perubahan Layanan'
+                      : '+ Tambahkan Layanan Baru'}
+                  </span>
+                </button>
+              </form>
+            </div>
+
+            {/* Right List */}
+            <div className="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-serif-display text-xl font-bold text-slate-900">
+                    Daftar Layanan Aktif ({services.length} Layanan)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Tampil di subsesi Layanan Beranda (dengan filter sub-kategori) serta di Halaman Layanan.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('services')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#DC2626]" />
+                    <span>Buka Halaman Layanan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartAddService}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#090A0F] text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-red-400" />
+                    <span>Tambah Layanan</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {services.map((srv) => {
+                  const isBeingEdited =
+                    editingService?.id === srv.id && !isAddingNewService;
+                  return (
+                    <div
+                      key={srv.id}
+                      className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                        isBeingEdited
+                          ? 'bg-red-50/60 border-[#DC2626]'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3.5">
+                        <img
+                          src={srv.imageUrl}
+                          alt={srv.title}
+                          className="w-16 h-16 object-contain bg-[#162840] rounded-lg border border-slate-200 shrink-0"
+                        />
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-[#090A0F] text-red-400 font-mono text-[10px] font-bold uppercase">
+                              {srv.numberIndex} · {srv.segment}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-red-50 text-[#DC2626] font-mono text-[10px] font-bold">
+                              Sub: {srv.subCategory || 'umum'}
+                            </span>
+                          </div>
+                          <h3 className="font-serif-display text-base font-bold text-slate-900 mt-1">
+                            {srv.title}
+                          </h3>
+                          <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">
+                            {srv.shortDescription}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditService(srv)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-[#DC2626] text-[#DC2626] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        {services.length > 1 && onDeleteService && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteService(srv.id);
+                              showToast(`Layanan "${srv.title}" telah dihapus.`);
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                            title="Hapus Layanan"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6: KELOLA PORTOFOLIO & MITRA (ADD / EDIT / DELETE PARTNER RECORDS) */}
+        {activeTab === 'portfolio' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left Form */}
+            <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#DC2626] font-bold block">
+                    {editingPartner && !isAddingNewPartner
+                      ? `EDIT PORTOFOLIO: ${editingPartner.id}`
+                      : 'TAMBAH PORTOFOLIO & MITRA BARU'}
+                  </span>
+                  <h2 className="font-serif-display text-xl font-bold text-slate-900">
+                    {editingPartner && !isAddingNewPartner
+                      ? `Edit ${editingPartner.companyName}`
+                      : 'Tambah Portofolio / Target Pasar'}
+                  </h2>
+                </div>
+                {editingPartner && !isAddingNewPartner && (
+                  <button
+                    type="button"
+                    onClick={handleStartAddPartner}
+                    className="text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
+                  >
+                    + Portofolio Baru
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handlePartnerFormSubmit} className="space-y-4 text-xs">
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Nama Mitra / Segmen Portofolio *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={prtCompanyName}
+                      onChange={(e) => setPrtCompanyName(e.target.value)}
+                      placeholder="Contoh: Kawasan Industri Bekasi - Cikarang (B2B)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Inisial (2-3 Huruf)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={3}
+                      value={prtMonogram}
+                      onChange={(e) => setPrtMonogram(e.target.value)}
+                      placeholder="KI"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 uppercase font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Kategori Sektor / Industri
+                  </label>
+                  <select
+                    value={prtIndustry}
+                    onChange={(e) =>
+                      setPrtIndustry(
+                        e.target.value as PartnerRecord['industryCategory']
+                      )
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                  >
+                    <option value="Manufacturing & Logistics">Manufacturing & Logistics</option>
+                    <option value="Hospitality & Aviation">Hospitality & Aviation</option>
+                    <option value="Financial & Banking">Financial & Banking</option>
+                    <option value="Energy & Infrastructure">Energy & Infrastructure</option>
+                    <option value="Technology & Telecommunications">Technology & Telecommunications</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Judul Kolaborasi / Layanan Portofolio *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={prtCollabTitle}
+                    onChange={(e) => setPrtCollabTitle(e.target.value)}
+                    placeholder="Contoh: Kontrak Sewa Mobil Operasional Bulanan & Tahunan"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Deskripsi Portofolio *
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={prtCollabDesc}
+                    onChange={(e) => setPrtCollabDesc(e.target.value)}
+                    placeholder="Jelaskan rincian layanan dan unit yang disediakan..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Highlight Keunggulan Proyek
+                  </label>
+                  <input
+                    type="text"
+                    value={prtHighlight}
+                    onChange={(e) => setPrtHighlight(e.target.value)}
+                    placeholder="Dukungan Perawatan Berkala & Unit Pengganti Siaga"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Unit Armada yang Digunakan
+                    </label>
+                    <input
+                      type="text"
+                      value={prtFleetScale}
+                      onChange={(e) => setPrtFleetScale(e.target.value)}
+                      placeholder="Innova Reborn, Zenix & MPV"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Skema Durasi Sewa
+                    </label>
+                    <input
+                      type="text"
+                      value={prtPeriod}
+                      onChange={(e) => setPrtPeriod(e.target.value)}
+                      placeholder="Kontrak Bulanan & Tahunan"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 px-5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    {editingPartner && !isAddingNewPartner
+                      ? 'Simpan Perubahan Portofolio'
+                      : '+ Tambahkan Portofolio Baru'}
+                  </span>
+                </button>
+              </form>
+            </div>
+
+            {/* Right List */}
+            <div className="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-serif-display text-xl font-bold text-slate-900">
+                    Daftar Portofolio & Segmen Mitra ({partners.length} Item)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Tampil di halaman Portofolio dan di tab filter Portofolio pada Beranda.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('partnership')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#DC2626]" />
+                    <span>Buka Halaman Portofolio</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartAddPartner}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#090A0F] text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-red-400" />
+                    <span>Tambah Portofolio</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {partners.map((partner) => {
+                  const isBeingEdited =
+                    editingPartner?.id === partner.id && !isAddingNewPartner;
+                  return (
+                    <div
+                      key={partner.id}
+                      className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                        isBeingEdited
+                          ? 'bg-red-50/60 border-[#DC2626]'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3.5">
+                        <div className="w-11 h-11 rounded-xl bg-red-50 border border-red-200 text-[#DC2626] font-mono text-sm font-bold flex items-center justify-center shrink-0">
+                          {partner.monogram}
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
+                              {partner.industryCategory}
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-400">
+                              {partner.engagementPeriod}
+                            </span>
+                          </div>
+                          <h3 className="font-serif-display text-base font-bold text-slate-900 mt-1">
+                            {partner.companyName}
+                          </h3>
+                          <p className="text-xs font-semibold text-[#DC2626]">
+                            {partner.collaborationTitle}
+                          </p>
+                          <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">
+                            {partner.collaborationDescription}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditPartner(partner)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-[#DC2626] text-[#DC2626] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        {partners.length > 1 && onDeletePartner && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeletePartner(partner.id);
+                              showToast(`Portofolio "${partner.companyName}" telah dihapus.`);
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                            title="Hapus Portofolio"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 7: TAMBAH & KELOLA ARTIKEL NEWS */}
         {activeTab === 'news' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left Column: Add News Form */}
             <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-5">
               <div>
-                <span className="text-[10px] font-mono uppercase tracking-widest text-[#0284C7] font-bold block">
-                  PUBLIKASI BERITA KORPORAT
+                <span className="text-[10px] font-mono uppercase tracking-widest text-[#DC2626] font-bold block">
+                  PUBLIKASI BERITA & PROMO
                 </span>
                 <h2 className="font-serif-display text-xl font-bold text-slate-900 mt-0.5">
-                  {lang === 'id'
-                    ? 'Tambah Artikel News Baru'
-                    : 'Publish New Corporate Article'}
+                  Tambah Artikel News Baru
                 </h2>
               </div>
 
@@ -1690,8 +2759,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     required
                     value={newsTitleId}
                     onChange={(e) => setNewsTitleId(e.target.value)}
-                    placeholder="Contoh: Ekspansi 200 Unit Toyota Innova Reborn untuk Klien Logistik"
-                    className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                    placeholder="Contoh: Promo Sewa Mobil Lepas Kunci Akhir Pekan di Bekasi"
+                    className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
                   />
                 </div>
 
@@ -1737,17 +2806,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     onChange={(e) => setNewsImage(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
                   >
-                    <option value={GENERATED_IMAGES.heroFleet}>
-                      Armada Eksekutif Korporat
+                    <option value={GENERATED_IMAGES.innovaReborn}>
+                      Poster Toyota Innova Reborn
                     </option>
-                    <option value={GENERATED_IMAGES.executiveMpv}>
-                      Armada MPV Innova Reborn
+                    <option value={GENERATED_IMAGES.innovaZenix}>
+                      Poster Toyota Innova Zenix Hybrid
                     </option>
-                    <option value={GENERATED_IMAGES.premiumSuv}>
-                      Armada SUV & Kendaraan Listrik EV
+                    <option value={GENERATED_IMAGES.fortunerGrSport}>
+                      Poster Toyota Fortuner GR Sport
                     </option>
-                    <option value={GENERATED_IMAGES.luxurySedan}>
-                      Armada VIP Luxury Alphard & Sedan
+                    <option value={GENERATED_IMAGES.alphardDriver}>
+                      Poster New Alphard + Driver
                     </option>
                   </select>
                 </div>
@@ -1761,7 +2830,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     value={newsExcerptId}
                     onChange={(e) => setNewsExcerptId(e.target.value)}
                     placeholder="Ringkasan singkat artikel yang tampil di kartu berita..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
                   />
                 </div>
 
@@ -1775,13 +2844,13 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     value={newsContentId}
                     onChange={(e) => setNewsContentId(e.target.value)}
                     placeholder="Tuliskan isi berita atau artikel lengkap di sini..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
                   />
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full py-3 px-5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+                  className="w-full py-3 px-5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Publikasikan Artikel News</span>
@@ -1789,7 +2858,6 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               </form>
             </div>
 
-            {/* Right Column: Published News List */}
             <div className="lg:col-span-7 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1803,7 +2871,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('news')}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#0284C7] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
                 >
                   <span>Buka Halaman Berita</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1824,7 +2892,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       />
                       <div>
                         <div className="flex items-center gap-2 text-[10px] font-mono">
-                          <span className="px-2 py-0.5 rounded bg-sky-50 text-[#0284C7] font-bold">
+                          <span className="px-2 py-0.5 rounded bg-red-50 text-[#DC2626] font-bold">
                             {art.category}
                           </span>
                           <span className="text-slate-400">{art.publishedAt}</span>
