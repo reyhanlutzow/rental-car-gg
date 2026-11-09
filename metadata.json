@@ -1,0 +1,6 @@
+{
+  "name": "Aurora Mobility — Corporate & Executive Vehicle Rental",
+  "description": "Premium corporate fleet management, executive chauffeur services, and flexible personal vehicle rental solutions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
