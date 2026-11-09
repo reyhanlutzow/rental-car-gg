@@ -14,41 +14,105 @@ import {
   VisitorLogEntry,
 } from '../types/mobility';
 
-export const GOLDEN_GEMILANG_LOGO = '/src/assets/images/Logo.jpg';
+import logoAsset from '../assets/images/Logo.jpg';
+import vehicleGg0Asset from '../assets/images/VehicleGG.jpg';
+import vehicleGg1Asset from '../assets/images/VehicleGG-1.jpg';
+import vehicleGg2Asset from '../assets/images/VehicleGG-2.jpg';
+import vehicleGg3Asset from '../assets/images/VehicleGG-3.jpg';
+import vehicleGg4Asset from '../assets/images/VehicleGG-4.jpg';
+import vehicleGg5Asset from '../assets/images/VehicleGG-5.jpg';
+import vehicleGg6Asset from '../assets/images/VehicleGG-6.jpg';
+import vehicleGg7Asset from '../assets/images/VehicleGG-7.jpg';
+import vehicleGg8Asset from '../assets/images/VehicleGG-8.jpg';
+import vehicleGg9Asset from '../assets/images/VehicleGG-9.jpg';
+import vehicleGg10Asset from '../assets/images/VehicleGG-10.jpg';
+import vehicleGg11Asset from '../assets/images/VehicleGG-11.jpg';
+import vehicleGg12Asset from '../assets/images/VehicleGG-12.jpg';
+import vehicleGg13Asset from '../assets/images/VehicleGG-13.jpg';
+import vehicleGg14Asset from '../assets/images/VehicleGG-14.jpg';
+import vehicleGg15Asset from '../assets/images/VehicleGG-15.jpg';
+import vehicleGg16Asset from '../assets/images/VehicleGG-16.jpg';
+import vehicleGg17Asset from '../assets/images/VehicleGG-17.jpg';
+import vehicleGg18Asset from '../assets/images/VehicleGG-18.jpg';
+import vehicleGg19Asset from '../assets/images/VehicleGG-19.jpg';
+import vehicleGg20Asset from '../assets/images/VehicleGG-20.jpg';
+import vehicleGg21Asset from '../assets/images/VehicleGG-21.jpg';
+import vehicleGg22Asset from '../assets/images/VehicleGG-22.jpg';
+import vehicleGg23Asset from '../assets/images/VehicleGG-23.jpg';
+import vehicleGg24Asset from '../assets/images/VehicleGG-24.jpg';
+import heroExecutiveFallbackAsset from '../assets/images/hero_executive_fleet_1794130641710.jpg';
+
+export const GOLDEN_GEMILANG_LOGO: string = logoAsset;
 
 export const GENERATED_IMAGES = {
-  logo: '/src/assets/images/Logo.jpg',
-  heroFleet: '/src/assets/images/VehicleGG-20.jpg',
-  luxurySedan: '/src/assets/images/VehicleGG-2.jpg',
-  premiumSuv: '/src/assets/images/VehicleGG-23.jpg',
-  executiveMpv: '/src/assets/images/VehicleGG-4.jpg',
-  cityAndCommercial: '/src/assets/images/VehicleGG-3.jpg',
-  brvN7x: '/src/assets/images/VehicleGG.jpg',
-  pajeroDakar: '/src/assets/images/VehicleGG-1.jpg',
-  alphardDriver: '/src/assets/images/VehicleGG-2.jpg',
-  hiaceCommuter: '/src/assets/images/VehicleGG-3.jpg',
-  innovaZenix: '/src/assets/images/VehicleGG-4.jpg',
-  newAvanzaE: '/src/assets/images/VehicleGG-5.jpg',
-  ertigaGx: '/src/assets/images/VehicleGG-6.jpg',
-  avanzaG: '/src/assets/images/VehicleGG-7.jpg',
-  xeniaR: '/src/assets/images/VehicleGG-8.jpg',
-  suzukiXl7: '/src/assets/images/VehicleGG-9.jpg',
-  newErtiga: '/src/assets/images/VehicleGG-10.jpg',
-  teriosX: '/src/assets/images/VehicleGG-11.jpg',
-  newVelozCvt: '/src/assets/images/VehicleGG-12.jpg',
-  rushGrSport: '/src/assets/images/VehicleGG-13.jpg',
-  jazzRs: '/src/assets/images/VehicleGG-14.jpg',
-  brioRs: '/src/assets/images/VehicleGG-15.jpg',
-  toyotaYaris: '/src/assets/images/VehicleGG-16.jpg',
-  daihatsuAyla: '/src/assets/images/VehicleGG-17.jpg',
-  newAgya: '/src/assets/images/VehicleGG-18.jpg',
-  xpanderUltimate: '/src/assets/images/VehicleGG-19.jpg',
-  innovaReborn: '/src/assets/images/VehicleGG-20.jpg',
-  fortunerVrz: '/src/assets/images/VehicleGG-21.jpg',
-  hrvSe: '/src/assets/images/VehicleGG-22.jpg',
-  fortunerGrSport: '/src/assets/images/VehicleGG-23.jpg',
-  newPajeroDakar: '/src/assets/images/VehicleGG-24.jpg',
+  logo: logoAsset,
+  heroFleet: vehicleGg20Asset,
+  luxurySedan: vehicleGg2Asset,
+  premiumSuv: vehicleGg23Asset,
+  executiveMpv: vehicleGg4Asset,
+  cityAndCommercial: vehicleGg3Asset,
+  brvN7x: vehicleGg0Asset,
+  pajeroDakar: vehicleGg1Asset,
+  alphardDriver: vehicleGg2Asset,
+  hiaceCommuter: vehicleGg3Asset,
+  innovaZenix: vehicleGg4Asset,
+  newAvanzaE: vehicleGg5Asset,
+  ertigaGx: vehicleGg6Asset,
+  avanzaG: vehicleGg7Asset,
+  xeniaR: vehicleGg8Asset,
+  suzukiXl7: vehicleGg9Asset,
+  newErtiga: vehicleGg10Asset,
+  teriosX: vehicleGg11Asset,
+  newVelozCvt: vehicleGg12Asset,
+  rushGrSport: vehicleGg13Asset,
+  jazzRs: vehicleGg14Asset,
+  brioRs: vehicleGg15Asset,
+  toyotaYaris: vehicleGg16Asset,
+  daihatsuAyla: vehicleGg17Asset,
+  newAgya: vehicleGg18Asset,
+  xpanderUltimate: vehicleGg19Asset,
+  innovaReborn: vehicleGg20Asset,
+  fortunerVrz: vehicleGg21Asset,
+  hrvSe: vehicleGg22Asset,
+  fortunerGrSport: vehicleGg23Asset,
+  newPajeroDakar: vehicleGg24Asset,
 } as const;
+
+const LEGACY_ASSET_PATH_MAP: Record<string, string> = {
+  '/src/assets/images/Logo.jpg': logoAsset,
+  '/src/assets/images/VehicleGG.jpg': vehicleGg0Asset,
+  '/src/assets/images/VehicleGG-1.jpg': vehicleGg1Asset,
+  '/src/assets/images/VehicleGG-2.jpg': vehicleGg2Asset,
+  '/src/assets/images/VehicleGG-3.jpg': vehicleGg3Asset,
+  '/src/assets/images/VehicleGG-4.jpg': vehicleGg4Asset,
+  '/src/assets/images/VehicleGG-5.jpg': vehicleGg5Asset,
+  '/src/assets/images/VehicleGG-6.jpg': vehicleGg6Asset,
+  '/src/assets/images/VehicleGG-7.jpg': vehicleGg7Asset,
+  '/src/assets/images/VehicleGG-8.jpg': vehicleGg8Asset,
+  '/src/assets/images/VehicleGG-9.jpg': vehicleGg9Asset,
+  '/src/assets/images/VehicleGG-10.jpg': vehicleGg10Asset,
+  '/src/assets/images/VehicleGG-11.jpg': vehicleGg11Asset,
+  '/src/assets/images/VehicleGG-12.jpg': vehicleGg12Asset,
+  '/src/assets/images/VehicleGG-13.jpg': vehicleGg13Asset,
+  '/src/assets/images/VehicleGG-14.jpg': vehicleGg14Asset,
+  '/src/assets/images/VehicleGG-15.jpg': vehicleGg15Asset,
+  '/src/assets/images/VehicleGG-16.jpg': vehicleGg16Asset,
+  '/src/assets/images/VehicleGG-17.jpg': vehicleGg17Asset,
+  '/src/assets/images/VehicleGG-18.jpg': vehicleGg18Asset,
+  '/src/assets/images/VehicleGG-19.jpg': vehicleGg19Asset,
+  '/src/assets/images/VehicleGG-20.jpg': vehicleGg20Asset,
+  '/src/assets/images/VehicleGG-21.jpg': vehicleGg21Asset,
+  '/src/assets/images/VehicleGG-22.jpg': vehicleGg22Asset,
+  '/src/assets/images/VehicleGG-23.jpg': vehicleGg23Asset,
+  '/src/assets/images/VehicleGG-24.jpg': vehicleGg24Asset,
+  '/src/assets/images/hero_executive_fleet_1794130641710.jpg': heroExecutiveFallbackAsset,
+};
+
+export function resolveAssetUrl(url?: string): string {
+  if (!url) return vehicleGg20Asset;
+  const trimmed = url.trim();
+  return LEGACY_ASSET_PATH_MAP[trimmed] || trimmed;
+}
 
 export const VEHICLE_CATEGORIES: VehicleCategory[] = [
   'MPV',

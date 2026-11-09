@@ -6,6 +6,7 @@ import {
   INITIAL_VISITOR_LOGS,
   PHYSICAL_VEHICLE_UNITS,
   VEHICLE_MODELS,
+  resolveAssetUrl,
 } from './data/mobilityData';
 import {
   IndorentFleetCluster,
@@ -34,11 +35,11 @@ import { AdminDashboardPage } from './components/AdminDashboardPage';
 import { AdminAuthSession, AdminLoginPage } from './components/AdminLoginPage';
 
 const STORAGE_KEYS = {
-  VEHICLES: 'golden_gemilang_vehicles_v3',
-  NEWS: 'golden_gemilang_news_v3',
-  VISITOR_STATS: 'golden_gemilang_visitor_stats_v3',
-  VISITOR_LOGS: 'golden_gemilang_visitor_logs_v3',
-  LANG: 'golden_gemilang_lang_v3',
+  VEHICLES: 'golden_gemilang_vehicles_v4',
+  NEWS: 'golden_gemilang_news_v4',
+  VISITOR_STATS: 'golden_gemilang_visitor_stats_v4',
+  VISITOR_LOGS: 'golden_gemilang_visitor_logs_v4',
+  LANG: 'golden_gemilang_lang_v4',
   ADMIN_SESSION: 'golden_gemilang_admin_session_v1',
 };
 
@@ -100,7 +101,15 @@ export default function App() {
       const raw = localStorage.getItem(STORAGE_KEYS.VEHICLES);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((v: VehicleModel) => ({
+            ...v,
+            images: (v.images || []).map((img) => ({
+              ...img,
+              url: resolveAssetUrl(img.url),
+            })),
+          }));
+        }
       }
     } catch {
       // fallback to default
@@ -114,7 +123,12 @@ export default function App() {
       const raw = localStorage.getItem(STORAGE_KEYS.NEWS);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((n: NewsArticle) => ({
+            ...n,
+            imageUrl: resolveAssetUrl(n.imageUrl),
+          }));
+        }
       }
     } catch {
       // fallback to default
@@ -348,13 +362,101 @@ export default function App() {
     };
   }, []);
 
+  // Cross-tab real-time sync so editing in /admin immediately updates open public catalog tabs
+  useEffect(() => {
+    const normalizeVehicles = (list: VehicleModel[]): VehicleModel[] =>
+      list.map((v) => ({
+        ...v,
+        images: (v.images || []).map((img) => ({
+          ...img,
+          url: resolveAssetUrl(img.url),
+        })),
+      }));
+
+    const normalizeNews = (list: NewsArticle[]): NewsArticle[] =>
+      list.map((n) => ({
+        ...n,
+        imageUrl: resolveAssetUrl(n.imageUrl),
+      }));
+
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEYS.VEHICLES && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setVehicles(normalizeVehicles(parsed));
+          }
+        } catch {
+          // ignore
+        }
+      } else if (e.key === STORAGE_KEYS.NEWS && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            setNewsArticles(normalizeNews(parsed));
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('golden_gemilang_sync_v4');
+        channel.onmessage = (event) => {
+          const data = event.data;
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'VEHICLES_UPDATED' && Array.isArray(data.payload)) {
+            setVehicles(normalizeVehicles(data.payload));
+          } else if (data.type === 'NEWS_UPDATED' && Array.isArray(data.payload)) {
+            setNewsArticles(normalizeNews(data.payload));
+          } else if (data.type === 'RESET_DEFAULT') {
+            setVehicles(VEHICLE_MODELS);
+            setNewsArticles(INITIAL_NEWS_ARTICLES);
+          }
+        };
+      }
+    } catch {
+      // ignore if BroadcastChannel unsupported
+    }
+
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      if (channel) {
+        channel.close();
+      }
+    };
+  }, []);
+
+  const broadcastSync = (type: string, payload?: unknown) => {
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('golden_gemilang_sync_v4');
+        ch.postMessage({ type, payload });
+        ch.close();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   // Admin Handlers
   const handleSaveVehicle = (vehicle: VehicleModel, isNew: boolean) => {
     setVehicles((prev) => {
-      if (isNew) {
-        return [vehicle, ...prev];
+      const next = isNew
+        ? [vehicle, ...prev]
+        : prev.map((v) => (v.id === vehicle.id ? vehicle : v));
+      try {
+        localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(next));
+      } catch {
+        // ignore
       }
-      return prev.map((v) => (v.id === vehicle.id ? vehicle : v));
+      broadcastSync('VEHICLES_UPDATED', next);
+      return next;
     });
   };
 
@@ -364,16 +466,40 @@ export default function App() {
       if (selectedVehicleId === vehicleId && next.length > 0) {
         setSelectedVehicleId(next[0].id);
       }
+      try {
+        localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      broadcastSync('VEHICLES_UPDATED', next);
       return next;
     });
   };
 
   const handleAddNewsArticle = (article: NewsArticle) => {
-    setNewsArticles((prev) => [article, ...prev]);
+    setNewsArticles((prev) => {
+      const next = [article, ...prev];
+      try {
+        localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      broadcastSync('NEWS_UPDATED', next);
+      return next;
+    });
   };
 
   const handleDeleteNewsArticle = (articleId: string) => {
-    setNewsArticles((prev) => prev.filter((a) => a.id !== articleId));
+    setNewsArticles((prev) => {
+      const next = prev.filter((a) => a.id !== articleId);
+      try {
+        localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      broadcastSync('NEWS_UPDATED', next);
+      return next;
+    });
   };
 
   const handleSimulateVisitor = () => {

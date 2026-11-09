@@ -305,12 +305,20 @@ export const FleetPage: React.FC<FleetPageProps> = ({
                       alt={`${vehicle.brand} ${vehicle.model}`}
                       className="w-full h-full object-contain group-hover:scale-103 transition-transform duration-500"
                     />
-                    <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                    <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
                       <span className="px-2.5 py-1 rounded-md bg-[#090A0F]/90 text-white border border-red-500/40 font-mono text-[10px] font-bold uppercase">
                         {vehicle.category}
                       </span>
-                      <span className="px-2.5 py-1 rounded-md bg-emerald-600/95 text-white font-mono text-[10px] font-semibold">
-                        {inv.availableUnits} / {inv.totalUnits} Unit
+                      <span
+                        className={`px-2.5 py-1 rounded-md text-white font-mono text-[10px] font-bold ${
+                          inv.availableUnits > 0
+                            ? 'bg-emerald-600/95'
+                            : 'bg-rose-600/95'
+                        }`}
+                      >
+                        {inv.availableUnits > 0
+                          ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
+                          : `Stok Penuh (0/${inv.totalUnits} Unit)`}
                       </span>
                     </div>
                   </div>
@@ -318,7 +326,15 @@ export const FleetPage: React.FC<FleetPageProps> = ({
                   <div className="p-6 space-y-3">
                     <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
                       <span>{vehicle.brand}</span>
-                      <span>{vehicle.year}</span>
+                      <span
+                        className={`font-bold ${
+                          inv.availableUnits > 0
+                            ? 'text-emerald-600'
+                            : 'text-rose-600'
+                        }`}
+                      >
+                        {inv.availableUnits} Siap / {inv.totalUnits} Total Unit
+                      </span>
                     </div>
 
                     <h2 className="font-serif-display text-2xl font-bold text-slate-900">

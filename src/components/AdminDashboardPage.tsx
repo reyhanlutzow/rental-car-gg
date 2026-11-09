@@ -153,8 +153,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setVDescId(
       'Unit armada korporat generasi terbaru dengan efisiensi bahan bakar optimal dan dukungan layanan darurat 24 jam di 23 kota.'
     );
-    setVImageUrl(GENERATED_IMAGES.executiveMpv);
+    setVImageUrl(GENERATED_IMAGES.innovaReborn);
     setActiveTab('catalog');
+    window.scrollTo({ top: 150, behavior: 'smooth' });
   };
 
   // Start editing existing vehicle
@@ -177,6 +178,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setVDescId(vehicle.descriptionId || vehicle.description);
     setVImageUrl(getVehiclePrimaryImage(vehicle));
     setActiveTab('catalog');
+    window.scrollTo({ top: 150, behavior: 'smooth' });
   };
 
   const handleVehicleFormSubmit = (e: React.FormEvent) => {
@@ -187,6 +189,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     const monthlyUsd = Math.max(400, Math.round(vMonthlyIdr / 15500));
 
     if (editingVehicle && !isAddingNewVehicle) {
+      const safeTotal = Math.max(0, Number(vTotalUnits));
+      const safeAvail = Math.min(safeTotal, Math.max(0, Number(vAvailableUnits)));
       const updated: VehicleModel = {
         ...editingVehicle,
         brand: vBrand.trim(),
@@ -201,11 +205,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         monthlyRateIdr: Number(vMonthlyIdr) || 8000000,
         dailyBaseRate: dailyUsd,
         monthlyCorporateRate: monthlyUsd,
-        totalUnitsOverride: Math.max(0, Number(vTotalUnits)),
-        availableUnitsOverride: Math.min(
-          Math.max(0, Number(vTotalUnits)),
-          Math.max(0, Number(vAvailableUnits))
-        ),
+        totalUnitsOverride: safeTotal,
+        availableUnitsOverride: safeAvail,
+        status: safeAvail > 0 ? 'Available' : 'High Demand',
         descriptionId: vDescId.trim() || editingVehicle.descriptionId || editingVehicle.description,
         description: vDescId.trim() || editingVehicle.description,
         images: [
@@ -217,14 +219,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         ],
       };
       onSaveVehicle(updated, false);
-      setEditingVehicle(null);
+      setEditingVehicle(updated);
       showToast(
         lang === 'id'
-          ? `Berhasil memperbarui katalog & harga ${updated.brand} ${updated.model} (${formatCurrencyIdr(updated.dailyRateIdr)}/hari).`
-          : `Updated catalog & price for ${updated.brand} ${updated.model}.`
+          ? `Tersimpan ke Katalog Depan: ${updated.brand} ${updated.model} — ${formatCurrencyIdr(updated.dailyRateIdr)}/hari · Stok ${safeAvail}/${safeTotal} Unit.`
+          : `Saved to Public Catalog: ${updated.brand} ${updated.model} (${safeAvail}/${safeTotal} Units).`
       );
     } else {
       const newId = `VM-${vBrand.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-3)}`;
+      const safeTotal = Math.max(0, Number(vTotalUnits));
+      const safeAvail = Math.min(safeTotal, Math.max(0, Number(vAvailableUnits)));
       const created: VehicleModel = {
         id: newId,
         slug: `${vBrand.toLowerCase()}-${vModel.toLowerCase().replace(/\s+/g, '-')}`,
@@ -265,42 +269,39 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           ],
           dimensions: '4.750 mm × 1.830 mm × 1.795 mm',
         },
-        shortTaglineId: `Pilihan sewa mobil ${vCluster} ${vBrand.trim()} ${vModel.trim()} untuk operasional perusahaan dan perjalanan dinas.`,
+        shortTaglineId: `Pilihan sewa mobil ${vCluster} ${vBrand.trim()} ${vModel.trim()} untuk keluarga, wisata, dan operasional perusahaan.`,
         shortTaglineEn: `Reliable ${vCluster} corporate and personal rental solution: ${vBrand.trim()} ${vModel.trim()}.`,
         descriptionId:
           vDescId.trim() ||
-          `Sewa mobil ${vBrand.trim()} ${vModel.trim()} memberikan kenyamanan dan efisiensi optimal bagi kebutuhan mobilitas perusahaan.`,
+          `Sewa mobil ${vBrand.trim()} ${vModel.trim()} memberikan kenyamanan dan efisiensi optimal bagi kebutuhan mobilitas Anda.`,
         description:
           vDescId.trim() ||
           `${vBrand.trim()} ${vModel.trim()} delivers dependable corporate and executive mobility.`,
         narrativeParagraph2Id:
-          'Setiap kontrak sewa dilengkapi perawatan berkala, asuransi kendaraan komprehensif, mobil pengganti, serta layanan darurat 24 jam.',
+          'Setiap kontrak sewa dilengkapi perawatan berkala, unit bersih terawat di Garasi Blok E7 No. 1 Bekasi, serta layanan darurat 24 jam.',
         narrativeParagraph2En:
-          'Every rental contract includes scheduled maintenance, comprehensive insurance, replacement vehicle SLA, and 24/7 emergency support.',
+          'Every rental contract includes scheduled maintenance, clean garage-inspected units, and 24/7 emergency support.',
         suitableForId: [
-          'Operasional harian manajemen dan karyawan perusahaan',
-          'Perjalanan dinas dalam dan luar kota',
-          'Kontrak sewa jangka pendek maupun jangka panjang (tahunan)',
+          'Sewa mobil lepas kunci maupun dengan supir profesional',
+          'Antar jemput PP Bandara Soekarno-Hatta & Halim',
+          'Sewa harian, mingguan, bulanan & kontrak corporate',
         ],
         suitableForEn: [
-          'Daily corporate management and staff operations',
-          'In-city and intercity business travel',
-          'Flexible short-term and multi-year corporate contracts',
+          'Self-drive or chauffeur-driven rental',
+          'Airport transfer (Soekarno-Hatta & Halim)',
+          'Daily, weekly, monthly & corporate annual contracts',
         ],
         dailyBaseRate: dailyUsd,
         monthlyCorporateRate: monthlyUsd,
-        dailyRateIdr: Number(vDailyIdr) || 950000,
-        monthlyRateIdr: Number(vMonthlyIdr) || 14500000,
-        totalUnitsOverride: Math.max(1, Number(vTotalUnits)),
-        availableUnitsOverride: Math.min(
-          Math.max(1, Number(vTotalUnits)),
-          Math.max(0, Number(vAvailableUnits))
-        ),
+        dailyRateIdr: Number(vDailyIdr) || 450000,
+        monthlyRateIdr: Number(vMonthlyIdr) || 8500000,
+        totalUnitsOverride: safeTotal,
+        availableUnitsOverride: safeAvail,
         currency: 'IDR',
         rentalPackages: [
           {
             id: `pkg-${newId}-1`,
-            label: 'Sewa Mobil Jangka Panjang (Kontrak Korporat)',
+            label: 'Sewa Mobil Bulanan / Kontrak Corporate',
             durationLabel: '/ Bulan',
             pricePerPeriod: monthlyUsd,
             pricePerPeriodIdr: Number(vMonthlyIdr),
@@ -314,26 +315,27 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           },
           {
             id: `pkg-${newId}-2`,
-            label: 'Sewa Harian / Mingguan',
+            label: 'Sewa Harian / Pertanggal',
             durationLabel: '/ Hari',
             pricePerPeriod: dailyUsd,
             pricePerPeriodIdr: Number(vDailyIdr),
             currency: 'IDR',
             includesDriver: true,
             highlights: [
-              'Asuransi Komprehensif All-Risk',
-              'Layanan Darurat 24 Jam',
+              'Bisa Lepas Kunci / Dengan Supir',
+              'Layanan Siaga 24 Jam',
               'Unit Siap Pakai & Bersih',
             ],
           },
         ],
-        status: 'Available',
+        status: safeAvail > 0 ? 'Available' : 'High Demand',
         featured: true,
         idealFor: ['Corporate Fleet', 'Personal & Family'],
       };
 
       onSaveVehicle(created, true);
       setIsAddingNewVehicle(false);
+      setEditingVehicle(created);
       showToast(
         lang === 'id'
           ? `Berhasil menambahkan mobil baru "${created.brand} ${created.model}" ke katalog publik!`
@@ -342,7 +344,34 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   };
 
-  // Quick unit adjuster in Total Units tab
+  // Set exact unit stock (Available & Total) and immediately persist to front-end catalog
+  const handleSetExactUnits = (
+    vehicle: VehicleModel,
+    rawTotal: number,
+    rawAvailable: number
+  ) => {
+    const nextTotal = Math.max(0, Math.round(rawTotal));
+    const nextAvail = Math.min(nextTotal, Math.max(0, Math.round(rawAvailable)));
+    const updated: VehicleModel = {
+      ...vehicle,
+      totalUnitsOverride: nextTotal,
+      availableUnitsOverride: nextAvail,
+      status: nextAvail > 0 ? 'Available' : 'High Demand',
+    };
+    onSaveVehicle(updated, false);
+    if (editingVehicle?.id === vehicle.id) {
+      setEditingVehicle(updated);
+      setVTotalUnits(nextTotal);
+      setVAvailableUnits(nextAvail);
+    }
+    showToast(
+      lang === 'id'
+        ? `Stok ${vehicle.brand} ${vehicle.model} langsung diperbarui di Katalog Depan: ${nextAvail} siap sewa dari ${nextTotal} total unit.`
+        : `Updated unit stock for ${vehicle.brand} ${vehicle.model}: ${nextAvail}/${nextTotal} units.`
+    );
+  };
+
+  // Quick unit adjuster in Total Units & Catalog tabs
   const handleQuickAdjustUnits = (
     vehicle: VehicleModel,
     deltaTotal: number,
@@ -354,17 +383,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       nextTotal,
       Math.max(0, inv.availableUnits + deltaAvailable)
     );
-    const updated: VehicleModel = {
-      ...vehicle,
-      totalUnitsOverride: nextTotal,
-      availableUnitsOverride: nextAvail,
-    };
-    onSaveVehicle(updated, false);
-    showToast(
-      lang === 'id'
-        ? `Stok unit ${vehicle.brand} ${vehicle.model} diperbarui: ${nextAvail} tersedia dari ${nextTotal} total unit.`
-        : `Updated unit stock for ${vehicle.brand} ${vehicle.model}: ${nextAvail}/${nextTotal} units.`
-    );
+    handleSetExactUnits(vehicle, nextTotal, nextAvail);
   };
 
   // Handle News Article Creation
@@ -979,15 +998,23 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <div>
                   <h2 className="font-serif-display text-xl font-bold text-slate-900">
                     {lang === 'id'
-                      ? `Rincian Total Unit Armada per Tipe Mobil (Total: ${fleetTotals.totalUnits} Unit)`
+                      ? `Rincian Stok & Total Unit Armada per Tipe Mobil (Ready: ${fleetTotals.availableUnits} / Total: ${fleetTotals.totalUnits} Unit)`
                       : `Fleet Unit Inventory by Vehicle Model (Total: ${fleetTotals.totalUnits} Units)`}
                   </h2>
                   <p className="text-xs text-slate-500">
                     {lang === 'id'
-                      ? 'Sesuaikan jumlah Total Unit atau Unit Tersedia secara langsung menggunakan tombol + / -.'
-                      : 'Adjust Total Units or Available Units directly using the + / - controls.'}
+                      ? 'Ketik angka langsung atau gunakan tombol - / + untuk mengubah Total Unit maupun Unit Siap Sewa. Perubahan otomatis tersimpan ke Katalog Depan.'
+                      : 'Type directly or use - / + buttons to update Total Units or Available Units.'}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('fleet')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Lihat Katalog Depan</span>
+                </button>
               </div>
 
               <div className="overflow-x-auto">
@@ -995,11 +1022,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-400 font-mono text-[10px] uppercase">
                       <th className="py-3 pr-4">Model Kendaraan</th>
-                      <th className="py-3 px-4">Kategori</th>
-                      <th className="py-3 px-4">Total Unit</th>
-                      <th className="py-3 px-4">Unit Siap Sewa</th>
-                      <th className="py-3 px-4">Sedang Disewa / Kontrak</th>
-                      <th className="py-3 pl-4">Aksi Cepat Stok</th>
+                      <th className="py-3 px-3">Kategori</th>
+                      <th className="py-3 px-3">Total Unit Armada</th>
+                      <th className="py-3 px-3">Unit Siap Sewa (Ready)</th>
+                      <th className="py-3 px-3">Sedang Disewa</th>
+                      <th className="py-3 pl-3">Aksi Cepat Stok</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1012,45 +1039,148 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                               {v.brand} {v.model}
                             </div>
                             <div className="font-mono text-[10px] text-slate-400">
-                              {v.id}
+                              {formatCurrencyIdr(getVehicleDailyIdr(v))}/hari · {v.id}
                             </div>
                           </td>
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 rounded bg-sky-50 text-[#0284C7] font-mono text-[10px] font-bold">
+                          <td className="py-3 px-3">
+                            <span className="px-2 py-0.5 rounded bg-red-50 text-[#DC2626] font-mono text-[10px] font-bold">
                               {v.indorentCluster || 'MPV'}
                             </span>
                           </td>
-                          <td className="py-3 px-4 font-mono text-sm font-bold text-slate-900">
-                            {inv.totalUnits} Unit
+                          {/* Direct Total Units Control */}
+                          <td className="py-3 px-3">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSetExactUnits(
+                                    v,
+                                    Math.max(0, inv.totalUnits - 1),
+                                    Math.min(
+                                      Math.max(0, inv.totalUnits - 1),
+                                      inv.availableUnits
+                                    )
+                                  )
+                                }
+                                className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold flex items-center justify-center cursor-pointer"
+                                title="Kurangi Total Unit"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min={0}
+                                value={inv.totalUnits}
+                                onChange={(e) => {
+                                  const nextTotal = Math.max(0, Number(e.target.value));
+                                  handleSetExactUnits(
+                                    v,
+                                    nextTotal,
+                                    Math.min(nextTotal, inv.availableUnits)
+                                  );
+                                }}
+                                aria-label={`Total unit ${v.brand} ${v.model}`}
+                                className="w-14 px-1.5 py-1 text-center rounded border border-slate-300 font-mono font-bold text-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSetExactUnits(
+                                    v,
+                                    inv.totalUnits + 1,
+                                    inv.availableUnits + 1
+                                  )
+                                }
+                                className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold flex items-center justify-center cursor-pointer"
+                                title="Tambah Total Unit"
+                              >
+                                +
+                              </button>
+                            </div>
                           </td>
-                          <td className="py-3 px-4 font-mono text-sm font-bold text-emerald-600">
-                            {inv.availableUnits} Unit
+                          {/* Direct Available (Ready) Units Control */}
+                          <td className="py-3 px-3">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSetExactUnits(
+                                    v,
+                                    inv.totalUnits,
+                                    Math.max(0, inv.availableUnits - 1)
+                                  )
+                                }
+                                className="w-6 h-6 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-mono font-bold flex items-center justify-center cursor-pointer"
+                                title="Kurangi Unit Ready"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min={0}
+                                max={inv.totalUnits}
+                                value={inv.availableUnits}
+                                onChange={(e) => {
+                                  const nextAvail = Math.max(0, Number(e.target.value));
+                                  const nextTotal = Math.max(inv.totalUnits, nextAvail);
+                                  handleSetExactUnits(v, nextTotal, nextAvail);
+                                }}
+                                aria-label={`Unit siap sewa ${v.brand} ${v.model}`}
+                                className={`w-14 px-1.5 py-1 text-center rounded border font-mono font-bold ${
+                                  inv.availableUnits > 0
+                                    ? 'border-emerald-300 text-emerald-700 bg-emerald-50/40'
+                                    : 'border-rose-300 text-rose-700 bg-rose-50/40'
+                                }`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSetExactUnits(
+                                    v,
+                                    Math.max(inv.totalUnits, inv.availableUnits + 1),
+                                    inv.availableUnits + 1
+                                  )
+                                }
+                                className="w-6 h-6 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-mono font-bold flex items-center justify-center cursor-pointer"
+                                title="Tambah Unit Ready"
+                              >
+                                +
+                              </button>
+                            </div>
                           </td>
-                          <td className="py-3 px-4 font-mono text-slate-600">
+                          <td className="py-3 px-3 font-mono text-slate-600">
                             {inv.rentedOrAssignedUnits} Unit
                           </td>
-                          <td className="py-3 pl-4">
+                          <td className="py-3 pl-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => handleQuickAdjustUnits(v, 1, 1)}
-                                className="px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-mono font-bold text-[11px] cursor-pointer"
+                                onClick={() =>
+                                  handleSetExactUnits(v, inv.totalUnits, 0)
+                                }
+                                className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-mono font-bold text-[10px] cursor-pointer"
                               >
-                                +1 Unit
+                                Set Habis (0)
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleQuickAdjustUnits(v, -1, -1)}
-                                className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[11px] cursor-pointer"
+                                onClick={() =>
+                                  handleSetExactUnits(
+                                    v,
+                                    Math.max(1, inv.totalUnits),
+                                    Math.max(1, inv.totalUnits)
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-mono font-bold text-[10px] cursor-pointer"
                               >
-                                -1 Unit
+                                Semua Ready
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleStartEditVehicle(v)}
-                                className="px-2.5 py-1 rounded bg-sky-50 hover:bg-sky-100 text-[#0284C7] font-semibold text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[10px] cursor-pointer"
                               >
-                                Edit Detail
+                                Edit Harga
                               </button>
                             </div>
                           </td>
@@ -1071,7 +1201,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-slate-200/90 shadow-xs space-y-5">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
-                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#0284C7] font-bold block">
+                  <span className="text-[10px] font-mono uppercase tracking-widest text-[#DC2626] font-bold block">
                     {editingVehicle && !isAddingNewVehicle
                       ? `EDIT MODEL: ${editingVehicle.id}`
                       : 'FORM TAMBAH MOBIL BARU'}
@@ -1088,7 +1218,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   <button
                     type="button"
                     onClick={handleStartAddVehicle}
-                    className="text-xs font-bold text-[#0284C7] hover:underline cursor-pointer"
+                    className="text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
                   >
                     + Buat Baru
                   </button>
@@ -1107,7 +1237,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       value={vBrand}
                       onChange={(e) => setVBrand(e.target.value)}
                       placeholder="Contoh: Toyota"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
                     />
                   </div>
                   <div>
@@ -1120,7 +1250,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       value={vModel}
                       onChange={(e) => setVModel(e.target.value)}
                       placeholder="Contoh: Innova Zenix Hybrid"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
                     />
                   </div>
                 </div>
@@ -1128,7 +1258,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Klaster Indorent
+                      Klaster Katalog
                     </label>
                     <select
                       value={vCluster}
@@ -1137,11 +1267,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       }
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
                     >
-                      <option value="MPV">MPV</option>
-                      <option value="SUV">SUV</option>
-                      <option value="Luxury">Luxury</option>
+                      <option value="MPV">MPV (3 Baris)</option>
+                      <option value="SUV">SUV & Crossover</option>
+                      <option value="Niaga">2 Baris & Hiace</option>
+                      <option value="Luxury">VIP Luxury (+Driver)</option>
                       <option value="EV">EV (Listrik)</option>
-                      <option value="Niaga">Niaga</option>
                     </select>
                   </div>
                   <div>
@@ -1178,26 +1308,26 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 </div>
 
                 {/* Price Inputs in IDR */}
-                <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
+                <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-red-50/70 border border-red-200">
                   <div>
-                    <label className="block font-bold text-[#0284C7] mb-1">
+                    <label className="block font-bold text-[#DC2626] mb-1">
                       Harga Sewa Harian (Rp) *
                     </label>
                     <input
                       type="number"
                       required
                       min={100000}
-                      step={50000}
+                      step={25000}
                       value={vDailyIdr}
                       onChange={(e) => setVDailyIdr(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg bg-white border border-sky-300 font-mono font-bold text-slate-900"
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-red-300 font-mono font-bold text-slate-900"
                     />
                     <span className="text-[10px] font-mono text-slate-500 mt-0.5 block">
                       Preview: {formatCurrencyIdr(vDailyIdr)} / hari
                     </span>
                   </div>
                   <div>
-                    <label className="block font-bold text-[#0284C7] mb-1">
+                    <label className="block font-bold text-[#DC2626] mb-1">
                       Harga Kontrak Bulanan (Rp) *
                     </label>
                     <input
@@ -1207,7 +1337,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       step={250000}
                       value={vMonthlyIdr}
                       onChange={(e) => setVMonthlyIdr(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg bg-white border border-sky-300 font-mono font-bold text-slate-900"
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-red-300 font-mono font-bold text-slate-900"
                     />
                     <span className="text-[10px] font-mono text-slate-500 mt-0.5 block">
                       Preview: {formatCurrencyIdr(vMonthlyIdr)} / bln
@@ -1216,29 +1346,42 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 </div>
 
                 {/* Unit Counts */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
+                    <label className="block font-bold text-slate-800 mb-1">
                       Total Unit Armada
                     </label>
                     <input
                       type="number"
                       min={0}
                       value={vTotalUnits}
-                      onChange={(e) => setVTotalUnits(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-slate-900"
+                      onChange={(e) => {
+                        const nextTotal = Math.max(0, Number(e.target.value));
+                        setVTotalUnits(nextTotal);
+                        if (vAvailableUnits > nextTotal) {
+                          setVAvailableUnits(nextTotal);
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 font-mono font-bold text-slate-900"
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Unit Siap Sewa (Available)
+                    <label className="block font-bold text-emerald-800 mb-1">
+                      Unit Siap Sewa (Ready)
                     </label>
                     <input
                       type="number"
                       min={0}
+                      max={vTotalUnits}
                       value={vAvailableUnits}
-                      onChange={(e) => setVAvailableUnits(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-slate-900"
+                      onChange={(e) => {
+                        const nextAvail = Math.max(0, Number(e.target.value));
+                        setVAvailableUnits(nextAvail);
+                        if (nextAvail > vTotalUnits) {
+                          setVTotalUnits(nextAvail);
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-emerald-300 font-mono font-bold text-emerald-700"
                     />
                   </div>
                 </div>
@@ -1269,15 +1412,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       onChange={(e) => setVFuel(e.target.value as FuelType)}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
                     >
-                      <option value="Diesel">Diesel</option>
                       <option value="Petrol">Petrol (Bensin)</option>
+                      <option value="Diesel">Diesel</option>
                       <option value="Hybrid">Hybrid</option>
                       <option value="Electric">Electric (EV)</option>
                     </select>
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Kursi
+                      Kursi (2 Baris ≤5, 3 Baris ≥7)
                     </label>
                     <input
                       type="number"
@@ -1290,28 +1433,41 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   </div>
                 </div>
 
-                {/* Image Preset Selector */}
+                {/* Image Poster Selector with all 25 VehicleGG*.jpg options */}
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Visual Fotografi Kendaraan
+                    Poster Katalog Kendaraan (VehicleGG)
                   </label>
                   <select
                     value={vImageUrl}
                     onChange={(e) => setVImageUrl(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900"
                   >
-                    <option value={GENERATED_IMAGES.executiveMpv}>
-                      Studio MPV / Toyota Innova & Avanza
-                    </option>
-                    <option value={GENERATED_IMAGES.premiumSuv}>
-                      Studio SUV / Fortuner, CR-V & IONIQ 5
-                    </option>
-                    <option value={GENERATED_IMAGES.luxurySedan}>
-                      Studio Luxury / Alphard, Camry & Mercedes
-                    </option>
-                    <option value={GENERATED_IMAGES.cityAndCommercial}>
-                      Studio City Car & Kendaraan Niaga
-                    </option>
+                    <option value={GENERATED_IMAGES.innovaReborn}>Poster Toyota Innova Reborn (VehicleGG-20)</option>
+                    <option value={GENERATED_IMAGES.innovaZenix}>Poster Toyota Innova Zenix (VehicleGG-4)</option>
+                    <option value={GENERATED_IMAGES.brvN7x}>Poster Honda BR-V N7X (VehicleGG)</option>
+                    <option value={GENERATED_IMAGES.xpanderUltimate}>Poster Mitsubishi Xpander Ultimate (VehicleGG-19)</option>
+                    <option value={GENERATED_IMAGES.hrvSe}>Poster Honda HR-V SE (VehicleGG-22)</option>
+                    <option value={GENERATED_IMAGES.fortunerGrSport}>Poster Toyota Fortuner GR Sport (VehicleGG-23)</option>
+                    <option value={GENERATED_IMAGES.fortunerVrz}>Poster Toyota Fortuner VRZ / VNT (VehicleGG-21)</option>
+                    <option value={GENERATED_IMAGES.newPajeroDakar}>Poster New Pajero Sport Dakar (VehicleGG-24)</option>
+                    <option value={GENERATED_IMAGES.pajeroDakar}>Poster Pajero Sport Dakar (VehicleGG-1)</option>
+                    <option value={GENERATED_IMAGES.alphardDriver}>Poster New Alphard + Driver (VehicleGG-2)</option>
+                    <option value={GENERATED_IMAGES.hiaceCommuter}>Poster Hiace Commuter + Driver (VehicleGG-3)</option>
+                    <option value={GENERATED_IMAGES.newAvanzaE}>Poster Toyota New Avanza E (VehicleGG-5)</option>
+                    <option value={GENERATED_IMAGES.ertigaGx}>Poster Suzuki Ertiga GX (VehicleGG-6)</option>
+                    <option value={GENERATED_IMAGES.avanzaG}>Poster Toyota Avanza G (VehicleGG-7)</option>
+                    <option value={GENERATED_IMAGES.xeniaR}>Poster Daihatsu Xenia R / Sigra (VehicleGG-8)</option>
+                    <option value={GENERATED_IMAGES.suzukiXl7}>Poster Suzuki XL7 / S-Presso (VehicleGG-9)</option>
+                    <option value={GENERATED_IMAGES.newErtiga}>Poster All New Ertiga (VehicleGG-10)</option>
+                    <option value={GENERATED_IMAGES.teriosX}>Poster Daihatsu Terios X (VehicleGG-11)</option>
+                    <option value={GENERATED_IMAGES.newVelozCvt}>Poster Toyota Veloz CVT / Hybrid (VehicleGG-12)</option>
+                    <option value={GENERATED_IMAGES.rushGrSport}>Poster Toyota Rush / Raize GR (VehicleGG-13)</option>
+                    <option value={GENERATED_IMAGES.jazzRs}>Poster Honda Jazz RS (VehicleGG-14)</option>
+                    <option value={GENERATED_IMAGES.brioRs}>Poster Honda Brio RS / Satya (VehicleGG-15)</option>
+                    <option value={GENERATED_IMAGES.toyotaYaris}>Poster Toyota Yaris (VehicleGG-16)</option>
+                    <option value={GENERATED_IMAGES.daihatsuAyla}>Poster Daihatsu New Ayla (VehicleGG-17)</option>
+                    <option value={GENERATED_IMAGES.newAgya}>Poster Toyota New Agya (VehicleGG-18)</option>
                   </select>
                 </div>
 
@@ -1323,19 +1479,19 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     rows={3}
                     value={vDescId}
                     onChange={(e) => setVDescId(e.target.value)}
-                    placeholder="Jelaskan keunggulan unit untuk operasional perusahaan..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0284C7]"
+                    placeholder="Jelaskan keunggulan unit untuk sewa lepas kunci / dengan supir..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 focus:outline-none focus:border-[#DC2626]"
                   />
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full py-3 px-5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+                  className="w-full py-3 px-5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>
                     {editingVehicle && !isAddingNewVehicle
-                      ? 'Simpan Perubahan Katalog & Harga'
+                      ? 'Simpan Perubahan Katalog, Stok & Harga'
                       : '+ Tambahkan Mobil ke Katalog'}
                   </span>
                 </button>
@@ -1347,20 +1503,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-serif-display text-xl font-bold text-slate-900">
-                    Daftar Katalog Mobil & Harga Aktif ({vehicles.length} Model)
+                    Daftar Katalog Mobil, Stok & Harga Aktif ({vehicles.length} Model)
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Klik &ldquo;Edit Harga&rdquo; pada baris mana pun untuk mengubah harga sewa atau spesifikasi.
+                    Gunakan tombol <span className="font-bold text-emerald-700">- / + Ready</span> untuk ubah stok cepat, atau klik <span className="font-bold text-[#DC2626]">Edit Harga & Stok</span>.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleStartAddVehicle}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#041226] text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Mobil Baru</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('home')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#DC2626]" />
+                    <span>Cek Beranda</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartAddVehicle}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#090A0F] text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-red-400" />
+                    <span>Mobil Baru</span>
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -1377,7 +1543,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                       key={vehicle.id}
                       className={`p-4 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                         isBeingEdited
-                          ? 'bg-sky-50/70 border-[#0284C7]'
+                          ? 'bg-red-50/60 border-[#DC2626] ring-1 ring-[#DC2626]/30'
                           : 'bg-white border-slate-200 hover:border-slate-300'
                       }`}
                     >
@@ -1385,22 +1551,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         <img
                           src={getVehiclePrimaryImage(vehicle)}
                           alt={`${vehicle.brand} ${vehicle.model}`}
-                          className="w-20 h-14 object-cover rounded-lg border border-slate-200 shrink-0"
+                          className="w-16 h-20 object-contain bg-[#162840] rounded-lg border border-slate-200 shrink-0"
                         />
                         <div>
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded bg-[#041226] text-sky-300 font-mono text-[10px] font-bold">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-[#090A0F] text-red-300 font-mono text-[10px] font-bold">
                               {vehicle.indorentCluster || 'MPV'}
                             </span>
-                            <span className="font-mono text-[11px] text-slate-400">
-                              {inv.availableUnits}/{inv.totalUnits} Unit
+                            <span
+                              className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold ${
+                                inv.availableUnits > 0
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {inv.availableUnits > 0
+                                ? `Ready ${inv.availableUnits}/${inv.totalUnits} Unit`
+                                : `Stok Habis (0/${inv.totalUnits})`}
                             </span>
                           </div>
                           <h3 className="font-serif-display text-base font-bold text-slate-900 mt-0.5">
                             {vehicle.brand} {vehicle.model}
                           </h3>
                           <div className="flex flex-wrap items-center gap-3 text-xs font-mono mt-0.5">
-                            <span className="font-bold text-[#0284C7]">
+                            <span className="font-bold text-[#DC2626]">
                               {formatCurrencyIdr(getVehicleDailyIdr(vehicle))}/hari
                             </span>
                             <span className="text-slate-400">·</span>
@@ -1411,14 +1585,52 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 self-end sm:self-center">
+                      <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+                        {/* Inline Quick Stock Adjuster right in Catalog Tab */}
+                        <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200">
+                          <span className="text-[10px] font-mono text-slate-500 mr-0.5">
+                            Stok:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSetExactUnits(
+                                vehicle,
+                                inv.totalUnits,
+                                Math.max(0, inv.availableUnits - 1)
+                              )
+                            }
+                            title="Kurangi 1 Unit Ready"
+                            className="w-6 h-6 rounded bg-white hover:bg-rose-50 border border-slate-200 text-slate-700 hover:text-rose-600 font-mono font-bold text-xs flex items-center justify-center cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <span className="px-1.5 font-mono text-xs font-bold text-slate-900">
+                            {inv.availableUnits}/{inv.totalUnits}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSetExactUnits(
+                                vehicle,
+                                Math.max(inv.totalUnits, inv.availableUnits + 1),
+                                inv.availableUnits + 1
+                              )
+                            }
+                            title="Tambah 1 Unit Ready"
+                            className="w-6 h-6 rounded bg-white hover:bg-emerald-50 border border-slate-200 text-slate-700 hover:text-emerald-600 font-mono font-bold text-xs flex items-center justify-center cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => handleStartEditVehicle(vehicle)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0284C7] text-xs font-bold cursor-pointer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-[#DC2626] text-[#DC2626] hover:text-white text-xs font-bold transition-colors cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
-                          <span>Edit Harga</span>
+                          <span>Edit Harga & Stok</span>
                         </button>
                         <button
                           type="button"
