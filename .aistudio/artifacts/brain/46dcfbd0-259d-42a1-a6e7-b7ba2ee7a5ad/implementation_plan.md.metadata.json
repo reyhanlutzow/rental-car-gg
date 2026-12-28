@@ -1,6 +1,0 @@
-{
-  "summary":  "Rencana implementasi pemisahan alamat web khusus untuk Dashboard Admin (/admin) dengan autentikasi login email dan password, penghapusan tombol admin dari navigasi publik, serta layout ruang kerja admin tersendiri dengan fitur Logout.",
-  "updatedAt":  "2026-11-08T11:02:49.664980106Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}

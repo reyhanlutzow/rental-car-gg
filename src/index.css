@@ -1,45 +1,132 @@
 @import "tailwindcss";
 
-@layer base {
-  :root {
-    --font-serif-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
-  }
+@theme {
+  --color-white-pure: #FFFFFF;
+  --color-soft-gray: #F3F4F6;
+  --color-charcoal: #252525;
+  --color-charcoal-light: #383838;
+  --color-silver-gray: #777777;
+  --color-exec-red: #D71920;
+  --color-exec-red-hover: #B8141A;
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
 
-  body {
-    font-family: var(--font-sans);
-    color: #0F172A;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-body);
+    color: var(--color-charcoal);
     background-color: #FFFFFF;
   }
 
-  h1, h2, .font-serif-editorial, .font-serif-display {
+  h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }
 
-  h3, h4, .font-display {
-    font-family: var(--font-display);
-  }
-
-  .font-mono-num {
-    font-family: var(--font-mono);
+  .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 }
 
-.indorent-hero-bg {
-  background-color: #090A0F;
-  background-image:
-    radial-gradient(circle at 72% 48%, rgba(220, 38, 38, 0.25) 0%, rgba(9, 10, 15, 0) 58%),
-    linear-gradient(to bottom, #090A0F 0%, #14080A 100%);
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-.indorent-grid-floor {
-  background-size: 48px 48px;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+/* Smooth Executive Corporate Transitions */
+@keyframes pageFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dropdownReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vehicleStageIn {
+  from {
+    opacity: 0;
+    transform: translateX(22px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes vehicleStageInReverse {
+  from {
+    opacity: 0;
+    transform: translateX(-22px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes chatPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes typingBounce {
+  0%, 80%, 100% {
+    transform: scale(0.65);
+    opacity: 0.45;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-page-enter {
+  animation: pageFadeUp 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-dropdown-reveal {
+  animation: dropdownReveal 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-vehicle-next {
+  animation: vehicleStageIn 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-vehicle-prev {
+  animation: vehicleStageInReverse 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-chat-pop {
+  animation: chatPopIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.typing-dot {
+  animation: typingBounce 1.2s infinite ease-in-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
