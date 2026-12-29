@@ -5,6 +5,7 @@ import { buildWhatsAppLink } from '../../utils/cmsLogic';
 import { SmartImage } from './SmartImage';
 import { Reveal } from './MotionPrimitives';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { trackGaEvent } from '../../lib/analytics';
 
 interface VehicleCatalogCarouselProps {
   vehicles: VehicleDTO[];
@@ -62,6 +63,14 @@ export function VehicleCatalogCarousel({
   const safeIndex =
     filteredVehicles.length > 0 ? Math.min(activeIndex, filteredVehicles.length - 1) : 0;
   const activeVehicle = filteredVehicles[safeIndex] ?? null;
+
+  useEffect(() => {
+    if (!activeVehicle) return;
+    trackGaEvent('view_vehicle', {
+      vehicle_name: activeVehicle.name,
+      vehicle_category: activeVehicle.category,
+    });
+  }, [activeVehicle]);
 
   const selectCategory = (cat: string) => {
     if (cat === selectedCategory) return;
@@ -204,7 +213,14 @@ export function VehicleCatalogCarousel({
                   >
                     <button
                       type="button"
-                      onClick={() => setLightboxOpen(true)}
+                      onClick={() => {
+                        trackGaEvent('click_vehicle', {
+                          vehicle_name: activeVehicle.name,
+                          vehicle_category: activeVehicle.category,
+                          source: 'stage_lightbox',
+                        });
+                        setLightboxOpen(true);
+                      }}
                       aria-label={`Lihat pratinjau ${activeVehicle.name}`}
                       className="group relative w-full h-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D71920]"
                     >
@@ -274,6 +290,12 @@ export function VehicleCatalogCarousel({
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() =>
+                        trackGaEvent('click_whatsapp', {
+                          source: 'vehicle_catalog',
+                          vehicle_name: activeVehicle.name,
+                        })
+                      }
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#D71920] hover:bg-[#B8141A] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shadow-xs"
                     >
                       <MessageCircle className="w-4 h-4" aria-hidden="true" />
@@ -297,7 +319,14 @@ export function VehicleCatalogCarousel({
                     type="button"
                     data-testid="vehicle-thumb-card"
                     aria-pressed={isSelected}
-                    onClick={() => selectIndex(idx)}
+                    onClick={() => {
+                      trackGaEvent('click_vehicle', {
+                        vehicle_name: vehicle.name,
+                        vehicle_category: vehicle.category,
+                        source: 'thumbnail_grid',
+                      });
+                      selectIndex(idx);
+                    }}
                     className={`group rounded-xl overflow-hidden text-left transition-all duration-200 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D71920] ${
                       isSelected
                         ? 'bg-[#FFFFFF] border-[#D71920] ring-2 ring-[#D71920]/25 shadow-md -translate-y-0.5'
@@ -421,6 +450,12 @@ export function VehicleCatalogCarousel({
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() =>
+                      trackGaEvent('click_whatsapp', {
+                        source: 'vehicle_lightbox',
+                        vehicle_name: activeVehicle.name,
+                      })
+                    }
                     className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#D71920] hover:bg-[#B8141A] text-white text-sm font-semibold transition-colors shadow-xs"
                   >
                     <MessageCircle className="w-4 h-4" aria-hidden="true" />

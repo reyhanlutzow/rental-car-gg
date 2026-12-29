@@ -4,8 +4,10 @@ import { buildWhatsAppLink } from '../../utils/cmsLogic';
 import { SmartImage } from './SmartImage';
 import { Reveal, StatsBannerCard } from './MotionPrimitives';
 import { PortfolioReviewsSection } from './PortfolioReviewsSection';
+import { GoogleMapsReviewsSection } from './GoogleMapsReviewsSection';
 import { SiteFooter } from './SiteFooter';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { trackGaEvent } from '../../lib/analytics';
 
 interface CompanyProfilePageProps {
   data: PublicSitePayload;
@@ -44,8 +46,7 @@ export function CompanyProfilePage({
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
             <div className="lg:col-span-6 space-y-5">
-              <div className="inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#D71920]">
-                <span className="w-6 h-[2px] bg-[#D71920]" aria-hidden="true" />
+              <div className="inline-flex items-center text-xs font-semibold uppercase tracking-[0.14em] text-[#D71920]">
                 {t('Profil Perusahaan', 'Company Profile')}
               </div>
               <h1 className="font-display font-bold text-3xl sm:text-4xl lg:text-[2.65rem] text-[#252525] leading-[1.15] tracking-tight text-balance">
@@ -74,6 +75,7 @@ export function CompanyProfilePage({
                   href={waUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackGaEvent('click_whatsapp', { source: 'company_profile' })}
                   className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#FFFFFF] border border-[#252525]/25 hover:border-[#252525] text-[#252525] text-sm font-semibold transition-colors"
                 >
                   <MessageCircle className="w-4 h-4 text-[#D71920]" aria-hidden="true" />
@@ -202,6 +204,9 @@ export function CompanyProfilePage({
           showAllClients
         />
       </div>
+
+      {/* Real Google Maps Reviews Section (Profile/Review page only) */}
+      <GoogleMapsReviewsSection reviewsUrl={settings.googleMapsReviewsUrl} />
 
       <SiteFooter
         settings={settings}

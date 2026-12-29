@@ -24,11 +24,17 @@ import type {
 
 interface MessagesAdminPanelProps {
   items: ContactMessageDTO[];
+  emailNotificationConfigured?: boolean;
   onReload: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
 }
 
-export function MessagesAdminPanel({ items, onReload, notify }: MessagesAdminPanelProps) {
+export function MessagesAdminPanel({
+  items,
+  emailNotificationConfigured,
+  onReload,
+  notify,
+}: MessagesAdminPanelProps) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
@@ -81,6 +87,20 @@ export function MessagesAdminPanel({ items, onReload, notify }: MessagesAdminPan
           <p className="mt-1 text-sm text-[#777777]">
             Seluruh pertanyaan dan permintaan penawaran dari form kontak di halaman Lokasi & Kontak.
           </p>
+          {typeof emailNotificationConfigured === 'boolean' && (
+            <p className="mt-1.5 text-xs font-medium text-[#777777]">
+              Notifikasi email otomatis ke Super Admin:{' '}
+              <span
+                className={
+                  emailNotificationConfigured ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'
+                }
+              >
+                {emailNotificationConfigured
+                  ? 'Aktif'
+                  : 'Perlu konfigurasi SMTP_* di environment server'}
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="inline-flex rounded-lg border border-slate-200 bg-[#F3F4F6] p-1 self-start sm:self-auto">

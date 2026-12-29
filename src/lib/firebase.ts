@@ -7,7 +7,7 @@ export const auth = getAuth(app);
 export const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Custom username/password admin token kept strictly in JS memory (never localStorage/sessionStorage)
+// Optional in-memory token fallback (primary persistence for username/password login is HttpOnly cookie)
 let customAdminToken: string | null = null;
 
 export function setCustomAdminToken(token: string | null) {
@@ -25,6 +25,15 @@ export const signInWithGoogle = async () => {
 
 export const logOut = async () => {
   customAdminToken = null;
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'fetch' },
+    });
+  } catch {
+    // ignore network failure during logout cleanup
+  }
   if (auth.currentUser) {
     await signOut(auth);
   }
@@ -35,18 +44,21 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  if (!headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'fetch');
+  }
 
   if (customAdminToken) {
     headers.set('Authorization', `Bearer ${customAdminToken}`);
-    return fetch(input, { ...init, headers });
+    return fetch(input, { ...init, headers, credentials: 'include' });
   }
 
   await auth.authStateReady();
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Silakan masuk terlebih dahulu.');
+  if (user) {
+    const token = await user.getIdToken();
+    headers.set('Authorization', `Bearer ${token}`);
   }
-  const token = await user.getIdToken();
-  headers.set('Authorization', `Bearer ${token}`);
-  return fetch(input, { ...init, headers });
+  // Always send cookies so persistent HttpOnly username/password sessions work after refresh
+  return fetch(input, { ...init, headers, credentials: 'include' });
 }

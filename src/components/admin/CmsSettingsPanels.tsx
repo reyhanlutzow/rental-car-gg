@@ -298,6 +298,8 @@ export function LocationAdminPanel({
         mapLng: Number(form.mapLng),
         mapEmbedUrl: form.mapEmbedUrl,
         googleMapsDirectionsUrl: form.googleMapsDirectionsUrl,
+        googleMapsReviewsUrl: form.googleMapsReviewsUrl || '',
+        googleMapsPlaceId: form.googleMapsPlaceId || '',
       });
       notify('Lokasi dan kontak berhasil diperbarui.');
       await onReload();
@@ -359,6 +361,26 @@ export function LocationAdminPanel({
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-[#252525] mb-1">URL Google Maps Embed</label>
             <input type="text" value={form.mapEmbedUrl} onChange={(e) => setForm({ ...form, mapEmbedUrl: e.target.value })} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-xs font-mono" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-[#252525] mb-1">URL Ulasan Google Maps</label>
+            <input
+              type="text"
+              value={form.googleMapsReviewsUrl || ''}
+              onChange={(e) => setForm({ ...form, googleMapsReviewsUrl: e.target.value })}
+              placeholder="https://share.google/yWnOZdo3DbFE8NlFh"
+              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-[#252525] mb-1">Google Maps Place ID (Opsional)</label>
+            <input
+              type="text"
+              value={form.googleMapsPlaceId || ''}
+              onChange={(e) => setForm({ ...form, googleMapsPlaceId: e.target.value })}
+              placeholder="ChIJ..."
+              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-xs font-mono"
+            />
           </div>
         </div>
 

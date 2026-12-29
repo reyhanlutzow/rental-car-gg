@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { Loader2 } from 'lucide-react';
 import { auth, authFetch, getCustomAdminToken } from './lib/firebase';
+import { initGa4Tracking, trackPageView } from './lib/analytics';
 import { LanguageProvider } from './i18n/LanguageContext';
 import type { PublicSitePayload } from './types/cms';
 import { SiteNavbar } from './components/site/SiteNavbar';
@@ -53,6 +54,13 @@ export default function App() {
 
   const [adminUser, setAdminUser] = useState<AdminUserInfo | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
 
   const navigate = useCallback((nextPath: string, replace = false, sectionId?: string) => {
     const urlHash = sectionId ? `#${sectionId}` : '';
@@ -81,6 +89,9 @@ export default function App() {
       }
       setSiteData(data);
       setSiteError('');
+      if (data.settings?.gaMeasurementId) {
+        initGa4Tracking(data.settings.gaMeasurementId);
+      }
       if (data.settings?.seoTitle && window.location.pathname === '/') {
         document.title = data.settings.seoTitle;
       }
@@ -108,20 +119,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (siteData?.settings?.gaMeasurementId && !route.path.startsWith('/admin')) {
+      trackPageView(route.path, document.title);
+    }
+  }, [route.path, siteData?.settings?.gaMeasurementId]);
+
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (getCustomAdminToken()) {
         setAuthChecked(true);
         return;
       }
-      if (!fbUser) {
+      if (!fbUser && !window.location.pathname.startsWith('/admin')) {
         setAdminUser(null);
         setAuthChecked(true);
         return;
       }
       try {
         const res = await authFetch('/api/auth/me');
+        if (!res.ok) {
+          setAdminUser(null);
+          return;
+        }
         const data = await res.json();
-        if (res.ok && (data.user?.role === 'admin' || data.user?.role === 'super_admin')) {
+        if (data.user?.role === 'admin' || data.user?.role === 'super_admin') {
           setAdminUser(data.user);
         } else {
           setAdminUser(null);
@@ -225,6 +246,22 @@ export default function App() {
   return (
     <LanguageProvider>
       <div className="min-h-screen flex flex-col bg-white text-[#252525]">
+        {gmpQuotaExceeded && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
+          </div>
+        )}
         <SiteNavbar
           settings={siteData.settings}
           currentPath={route.path}

@@ -3,6 +3,7 @@ import { ArrowRight, MessageCircle, Send, X } from 'lucide-react';
 import type { SiteSettingsDTO } from '../../types/cms';
 import { buildWhatsAppLink, stripEmDashes } from '../../utils/cmsLogic';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { trackGaEvent } from '../../lib/analytics';
 
 interface ChatMessage {
   id: string;
@@ -71,6 +72,7 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
     },
   ]);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const chatStartedRef = useRef(false);
 
   useEffect(() => {
     setMessages((prev) =>
@@ -107,6 +109,11 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
   const sendMessage = async (textOverride?: string) => {
     const trimmed = (textOverride ?? input).trim();
     if (!trimmed || sending) return;
+
+    if (!chatStartedRef.current) {
+      chatStartedRef.current = true;
+      trackGaEvent('ai_chat_start', { source: 'gg_agent' });
+    }
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -285,6 +292,7 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
               href={waUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackGaEvent('ai_chat_whatsapp', { source: 'gg_agent' })}
               className="inline-flex items-center gap-1.5 font-semibold text-[#D71920] hover:text-[#B8141A] whitespace-nowrap shrink-0"
             >
               <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />

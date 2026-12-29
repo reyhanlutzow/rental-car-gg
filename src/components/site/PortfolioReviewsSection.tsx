@@ -10,12 +10,14 @@ interface PortfolioReviewsSectionProps {
   clients: ClientDTO[];
   reviews: ReviewDTO[];
   showAllClients?: boolean;
+  logoOnly?: boolean;
 }
 
 export function PortfolioReviewsSection({
   clients,
   reviews,
   showAllClients = false,
+  logoOnly = false,
 }: PortfolioReviewsSectionProps) {
   const { t } = useLanguage();
   const clientRef = useRef<HTMLDivElement | null>(null);
@@ -47,7 +49,7 @@ export function PortfolioReviewsSection({
                 {t('Dipercaya Perusahaan, Instansi & Mitra', 'Trusted by Companies, Institutions & Partners')}
               </h2>
             </div>
-            {!showAllClients && clients.length > 4 && (
+            {(logoOnly ? clients.length > 3 : !showAllClients && clients.length > 4) && (
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
@@ -78,6 +80,35 @@ export function PortfolioReviewsSection({
                 'Client data has not been added yet. Manage it via the Admin Dashboard.'
               )}
             </p>
+          </div>
+        ) : logoOnly ? (
+          <div
+            ref={clientRef}
+            data-testid="home-clients-logo-carousel"
+            className="flex flex-nowrap items-center gap-10 sm:gap-14 overflow-x-auto no-scrollbar snap-x snap-mandatory py-6 px-2"
+          >
+            {clients.map((client) => (
+              <div
+                key={client.id}
+                title={client.companyName}
+                className="snap-start shrink-0 h-16 sm:h-20 min-w-[128px] sm:min-w-[152px] flex items-center justify-center transition-transform duration-200 hover:scale-105"
+              >
+                {client.logoUrl ? (
+                  <SmartImage
+                    src={client.logoUrl}
+                    alt={`Logo ${client.companyName}`}
+                    className="max-h-14 sm:max-h-16 max-w-[148px] w-auto object-contain"
+                  />
+                ) : (
+                  <div
+                    aria-label={client.companyName}
+                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#F3F4F6] text-[#252525] font-display font-bold text-lg sm:text-xl tracking-wider flex items-center justify-center opacity-90"
+                  >
+                    {client.monogram || 'CL'}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         ) : (
           <div

@@ -113,6 +113,7 @@ export function CmsAdminLogin({
     try {
       const res = await fetch('/api/auth/password-login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           username: username.trim().toLowerCase(),

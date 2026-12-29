@@ -61,8 +61,7 @@ export function NewsListPage({
 
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#D71920] mb-2">
-                <span className="w-6 h-[2px] bg-[#D71920]" aria-hidden="true" />
+              <div className="inline-flex items-center text-xs font-semibold uppercase tracking-[0.14em] text-[#D71920] mb-2">
                 {t('Berita & Artikel', 'News & Articles')}
               </div>
               <h1 className="font-display font-bold text-3xl sm:text-4xl text-[#252525] tracking-tight">

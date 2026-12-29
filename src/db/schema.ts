@@ -57,6 +57,14 @@ export const siteSettings = pgTable('site_settings', {
   mapLng: doublePrecision('map_lng').notNull().default(107.0625),
   mapEmbedUrl: text('map_embed_url').notNull(),
   googleMapsDirectionsUrl: text('google_maps_directions_url').notNull(),
+  googleMapsReviewsUrl: text('google_maps_reviews_url')
+    .notNull()
+    .default('https://share.google/yWnOZdo3DbFE8NlFh'),
+  googleMapsPlaceId: text('google_maps_place_id').notNull().default(''),
+
+  gaMeasurementId: text('ga_measurement_id').notNull().default(''),
+  gaPropertyId: text('ga_property_id').notNull().default(''),
+  gaLastSyncedAt: timestamp('ga_last_synced_at'),
 
   instagramUrl: text('instagram_url').notNull().default(''),
   instagramHandle: text('instagram_handle').notNull().default(''),

@@ -2,13 +2,19 @@ import type { Request, Response, NextFunction } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { eq, count, or } from 'drizzle-orm';
 import { adminAuth } from '../lib/firebase-admin.ts';
-import { verifyAdminSessionToken } from '../lib/adminAuth.ts';
+import {
+  ADMIN_SESSION_COOKIE_NAME,
+  isCookieCsrfSafe,
+  parseCookieHeader,
+  verifyAdminSessionToken,
+} from '../lib/adminAuth.ts';
 import { db } from '../db/index.ts';
 import { users } from '../db/schema.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
   authMode?: 'firebase' | 'password';
+  authSource?: 'bearer' | 'cookie';
   dbUser?: {
     id: number;
     uid: string;
@@ -122,18 +128,45 @@ export const requireAuth = async (
   next: NextFunction,
 ): Promise<void> => {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  let token = '';
+  let source: 'bearer' | 'cookie' = 'bearer';
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice('Bearer '.length).trim();
+    source = 'bearer';
+  } else {
+    const cookies = parseCookieHeader(req.headers.cookie);
+    if (cookies[ADMIN_SESSION_COOKIE_NAME]) {
+      token = cookies[ADMIN_SESSION_COOKIE_NAME];
+      source = 'cookie';
+    }
+  }
+
+  if (!token) {
     res.status(401).json({ error: 'Sesi tidak ditemukan. Silakan masuk terlebih dahulu.' });
     return;
   }
 
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    res.status(401).json({ error: 'Token autentikasi kosong.' });
-    return;
+  if (source === 'cookie') {
+    const csrfOk = isCookieCsrfSafe(req.method, {
+      origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+      host: typeof req.headers.host === 'string' ? req.headers.host : undefined,
+      xForwardedHost:
+        typeof req.headers['x-forwarded-host'] === 'string'
+          ? req.headers['x-forwarded-host']
+          : undefined,
+      xRequestedWith:
+        typeof req.headers['x-requested-with'] === 'string'
+          ? req.headers['x-requested-with']
+          : undefined,
+    });
+    if (!csrfOk) {
+      res.status(403).json({ error: 'Permintaan lintas sumber ditolak.' });
+      return;
+    }
   }
 
-  // 1. Custom username/password admin session token (signed HMAC-SHA256, held in JS memory)
+  // 1. Custom username/password admin session token (signed HMAC-SHA256)
   if (token.startsWith('gg.')) {
     const payload = verifyAdminSessionToken(token);
     if (!payload) {
@@ -147,6 +180,7 @@ export const requireAuth = async (
         return;
       }
       req.authMode = 'password';
+      req.authSource = source;
       req.dbUser = rows[0];
       next();
       return;
@@ -162,6 +196,7 @@ export const requireAuth = async (
     const decoded = await adminAuth.verifyIdToken(token);
     req.user = decoded;
     req.authMode = 'firebase';
+    req.authSource = source;
     req.dbUser = await syncUserAndRole(decoded);
     next();
   } catch (error) {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Eye, EyeOff, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
 import { authFetch } from '../../lib/firebase';
 import type { ClientDTO, ReviewDTO, ServiceDTO, VehicleDTO } from '../../types/cms';
@@ -19,20 +19,44 @@ export function VehiclesAdminPanel({
 }) {
   const [editing, setEditing] = useState<Partial<VehicleDTO> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
 
-  const openNew = () =>
+  const categoryOptions = useMemo(() => {
+    const base = ['MPV', 'SUV', 'City Car', 'Luxury', 'Minibus'];
+    const set = new Set<string>(base);
+    items.forEach((v) => {
+      const c = (v.category || '').trim();
+      if (c) set.add(c);
+    });
+    const current = (editing?.category || '').trim();
+    if (current) set.add(current);
+    return Array.from(set);
+  }, [items, editing?.category]);
+
+  const openNew = () => {
+    setAddingCategory(false);
+    setNewCategoryName('');
     setEditing({
       name: '',
-      category: 'MPV Keluarga',
+      category: 'MPV',
       description: '',
       imageUrl: '',
       displayOrder: items.length + 1,
       isActive: true,
     });
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
+    const finalCategory = addingCategory
+      ? newCategoryName.trim()
+      : (editing.category || '').trim();
+    if (!finalCategory) {
+      notify('Kategori kendaraan wajib dipilih atau ditambahkan.', true);
+      return;
+    }
     setSaving(true);
     try {
       const url = editing.id ? `/api/admin/vehicles/${editing.id}` : '/api/admin/vehicles';
@@ -41,7 +65,7 @@ export function VehiclesAdminPanel({
         method,
         body: JSON.stringify({
           name: editing.name || '',
-          category: editing.category || '',
+          category: finalCategory,
           description: editing.description || '',
           imageUrl: editing.imageUrl || '',
           displayOrder: Number(editing.displayOrder ?? 0),
@@ -52,6 +76,8 @@ export function VehiclesAdminPanel({
       if (!res.ok) throw new Error(data.error || 'Gagal menyimpan kendaraan.');
       notify(editing.id ? 'Kendaraan berhasil diperbarui.' : 'Kendaraan berhasil ditambahkan.');
       setEditing(null);
+      setAddingCategory(false);
+      setNewCategoryName('');
       await onReload();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal menyimpan kendaraan.', true);
@@ -137,14 +163,51 @@ export function VehiclesAdminPanel({
               <label className="block text-sm font-medium text-[#252525] mb-1">
                 Kategori Kendaraan *
               </label>
-              <input
-                type="text"
-                required
-                value={editing.category || ''}
-                onChange={(e) => setEditing({ ...editing, category: e.target.value })}
-                placeholder="MPV Keluarga, SUV Premium, Luxury VIP..."
-                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#252525]"
-              />
+              <select
+                required={!addingCategory}
+                value={addingCategory ? '__new__' : editing.category || 'MPV'}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__new__') {
+                    setAddingCategory(true);
+                    setNewCategoryName('');
+                  } else {
+                    setAddingCategory(false);
+                    setNewCategoryName('');
+                    setEditing({ ...editing, category: val });
+                  }
+                }}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-sm text-[#252525] focus:outline-none focus:border-[#252525]"
+              >
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value="__new__">+ Tambah Kategori Baru</option>
+              </select>
+              {addingCategory && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder="Masukkan nama kategori baru..."
+                    className="flex-1 px-3.5 py-2 rounded-lg border border-[#D71920]/60 text-sm text-[#252525] focus:outline-none focus:border-[#D71920]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingCategory(false);
+                      setNewCategoryName('');
+                    }}
+                    className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-[#777777] hover:text-[#252525]"
+                  >
+                    Batal
+                  </button>
+                </div>
+              )}
             </div>
           </div>
           <div>
@@ -255,7 +318,11 @@ export function VehiclesAdminPanel({
                   <div className="inline-flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setEditing(item)}
+                      onClick={() => {
+                        setAddingCategory(false);
+                        setNewCategoryName('');
+                        setEditing(item);
+                      }}
                       aria-label={`Edit ${item.name}`}
                       className="p-2 rounded-lg border border-slate-200 text-[#252525] hover:border-[#D71920]"
                     >

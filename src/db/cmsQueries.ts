@@ -144,6 +144,10 @@ export function mapSiteSettingsRow(
     mapEmbedUrl: buildGoogleMapsEmbedUrl(row.mapLat, row.mapLng, row.mapEmbedUrl),
     googleMapsDirectionsUrl:
       row.googleMapsDirectionsUrl || buildGoogleMapsDirectionsUrl(row.mapLat, row.mapLng),
+    googleMapsReviewsUrl:
+      row.googleMapsReviewsUrl || 'https://share.google/yWnOZdo3DbFE8NlFh',
+    googleMapsPlaceId: row.googleMapsPlaceId || '',
+    gaMeasurementId: row.gaMeasurementId || '',
     instagramUrl: row.instagramUrl,
     instagramHandle: row.instagramHandle,
     tiktokUrl: row.tiktokUrl,

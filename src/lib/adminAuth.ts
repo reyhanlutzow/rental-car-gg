@@ -118,3 +118,79 @@ export function recordFailedLogin(key: string): void {
 export function clearFailedLogins(key: string): void {
   failedLoginBuckets.delete(key);
 }
+
+export const ADMIN_SESSION_COOKIE_NAME = 'gg_admin_session';
+export const ADMIN_SESSION_MAX_AGE_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
+
+export function parseCookieHeader(header: string | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!header) return result;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      result[key] = rawVal;
+    }
+  }
+  return result;
+}
+
+export function serializeAdminSessionCookie(token: string): string {
+  return [
+    `${ADMIN_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${ADMIN_SESSION_MAX_AGE_SECONDS}`,
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+    'Partitioned',
+  ].join('; ');
+}
+
+export function serializeClearAdminSessionCookie(): string {
+  return [
+    `${ADMIN_SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'Max-Age=0',
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+    'Partitioned',
+  ].join('; ');
+}
+
+export function isCookieCsrfSafe(
+  method: string,
+  headers: {
+    origin?: string;
+    host?: string;
+    xForwardedHost?: string;
+    xRequestedWith?: string;
+  }
+): boolean {
+  const upper = method.toUpperCase();
+  if (upper === 'GET' || upper === 'HEAD' || upper === 'OPTIONS') {
+    return true;
+  }
+  const hasCustomHeader = Boolean(headers.xRequestedWith && headers.xRequestedWith.trim().length > 0);
+  const origin = headers.origin?.trim();
+  const effectiveHost = (headers.xForwardedHost || headers.host || '').split(',')[0]?.trim().toLowerCase();
+
+  if (origin && effectiveHost) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      if (originHost === effectiveHost) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+  return hasCustomHeader;
+}

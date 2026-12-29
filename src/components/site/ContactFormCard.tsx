@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Loader2, Send } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { trackGaEvent } from '../../lib/analytics';
 
 export function ContactFormCard() {
   const { t } = useLanguage();
@@ -62,6 +63,10 @@ export function ContactFormCard() {
           'Your message has been sent. Our admin team will contact you shortly.'
         )
       );
+      trackGaEvent('generate_lead', {
+        source: 'contact_form',
+        subject: subject.trim() || 'general',
+      });
       setSenderName('');
       setSenderContact('');
       setSubject('');

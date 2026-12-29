@@ -39,8 +39,25 @@ import {
   hashPassword,
   isLoginRateLimited,
   recordFailedLogin,
+  serializeAdminSessionCookie,
+  serializeClearAdminSessionCookie,
   verifyPassword,
 } from './src/lib/adminAuth.ts';
+import { isSmtpConfigured, sendContactEmailToSuperAdmin } from './src/lib/mailer.ts';
+import {
+  clearGa4Cache,
+  emptyGa4Conversions,
+  emptyGa4Overview,
+  emptyGa4Realtime,
+  fetchGa4Conversions,
+  fetchGa4Overview,
+  fetchGa4Realtime,
+  hasGa4ServiceAccountCredentials,
+  isValidGaMeasurementId,
+  isValidGaPropertyId,
+  resolveGaDateRange,
+} from './src/lib/ga4.ts';
+import { clearGoogleReviewsCache, fetchGoogleMapsReviews } from './src/lib/googleReviews.ts';
 import { generateGoldenAssistantReply } from './src/lib/gemini.ts';
 import {
   buildAiCatalogPromptContext,
@@ -188,6 +205,8 @@ const settingsSchema = z.object({
   mapLng: z.number().min(-180).max(180).optional(),
   mapEmbedUrl: safeUrlSchema.optional(),
   googleMapsDirectionsUrl: safeUrlSchema.optional(),
+  googleMapsReviewsUrl: safeUrlSchema.optional(),
+  googleMapsPlaceId: z.string().trim().max(180).optional(),
   instagramUrl: safeUrlSchema.optional(),
   instagramHandle: z.string().trim().max(100).optional(),
   tiktokUrl: safeUrlSchema.optional(),
@@ -262,6 +281,28 @@ const inviteAdminSchema = z
 
 const setPasswordSchema = z.object({
   newPassword: z.string().min(8, 'Password baru minimal 8 karakter.').max(128),
+});
+
+const changeOwnPasswordSchema = z.object({
+  currentPassword: z.string().max(128).optional().default(''),
+  newPassword: z.string().min(8, 'Password baru minimal 8 karakter.').max(128),
+});
+
+const gaSettingsSchema = z.object({
+  measurementId: z
+    .string()
+    .trim()
+    .max(32)
+    .refine(isValidGaMeasurementId, {
+      message: 'Format GA4 Measurement ID tidak valid (contoh: G-XXXXXXXXXX).',
+    }),
+  propertyId: z
+    .string()
+    .trim()
+    .max(32)
+    .refine(isValidGaPropertyId, {
+      message: 'Format GA4 Property ID harus berupa angka (contoh: 123456789).',
+    }),
 });
 
 const resolveResetSchema = z.object({
@@ -452,6 +493,30 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
+// ---------- PUBLIC GOOGLE MAPS REVIEWS PROXY ----------
+app.get('/api/public/google-reviews', async (_req, res) => {
+  try {
+    const settings = await getSiteSettingsDto();
+    const payload = await fetchGoogleMapsReviews({
+      placeId: settings.googleMapsPlaceId,
+      brandName: settings.brandName,
+      cityProvince: settings.cityProvince,
+      reviewsUrl: settings.googleMapsReviewsUrl || 'https://share.google/yWnOZdo3DbFE8NlFh',
+    });
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(payload);
+  } catch (error) {
+    console.error('GET /api/public/google-reviews failed:', error);
+    res.status(500).json({
+      available: false,
+      configured: false,
+      reviewsUrl: 'https://share.google/yWnOZdo3DbFE8NlFh',
+      reviews: [],
+      reason: 'Gagal memuat ulasan Google Maps.',
+    });
+  }
+});
+
 // ---------- PUBLIC CONTACT MESSAGE FORM ----------
 app.post('/api/public/contact', async (req, res) => {
   const parsed = contactMessageSchema.safeParse(req.body);
@@ -469,9 +534,40 @@ app.post('/api/public/contact', async (req, res) => {
         message: parsed.data.message,
       })
       .returning();
+
+    // Auto-notify Super Admin via SMTP email (non-blocking fail-safe)
+    void (async () => {
+      try {
+        const superAdmins = await db
+          .select({ email: users.email })
+          .from(users)
+          .where(eq(users.role, 'super_admin'))
+          .limit(1);
+        const superAdminEmail =
+          process.env['SUPER_ADMIN_EMAIL']?.trim() ||
+          superAdmins[0]?.email ||
+          PROTECTED_OWNER_EMAIL;
+        const result = await sendContactEmailToSuperAdmin({
+          id: created.id,
+          senderName: created.senderName,
+          senderContact: created.senderContact,
+          subject: created.subject,
+          message: created.message,
+          receivedAt: created.createdAt.toLocaleString('id-ID'),
+          superAdminEmail,
+        });
+        if (!result.sent && result.reason === 'error') {
+          console.error('Contact auto-email failed:', result.detail);
+        }
+      } catch (err) {
+        console.error('Contact auto-email dispatch error:', err);
+      }
+    })();
+
     res.status(201).json({
       success: true,
       id: created.id,
+      emailNotificationConfigured: isSmtpConfigured(),
       message: 'Pesan Anda sudah terkirim. Tim admin kami akan segera menindaklanjuti.',
     });
   } catch (error) {
@@ -482,6 +578,7 @@ app.post('/api/public/contact', async (req, res) => {
 
 // ---------- AUTH ME & USERNAME/PASSWORD LOGIN ----------
 app.get('/api/auth/me', requireAuth, (req: AuthRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
     user: {
       uid: req.dbUser!.uid,
@@ -489,8 +586,68 @@ app.get('/api/auth/me', requireAuth, (req: AuthRequest, res) => {
       username: req.dbUser!.username,
       name: req.dbUser!.name,
       role: req.dbUser!.role,
+      authMode: req.authMode || 'firebase',
     },
   });
+});
+
+app.post('/api/auth/logout', (_req, res) => {
+  res.setHeader('Set-Cookie', serializeClearAdminSessionCookie());
+  res.json({ success: true });
+});
+
+app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res) => {
+  const parsed = changeOwnPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Password baru minimal 8 karakter.',
+    });
+    return;
+  }
+  try {
+    const [account] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, req.dbUser!.id))
+      .limit(1);
+    if (!account) {
+      res.status(404).json({ error: 'Akun tidak ditemukan.' });
+      return;
+    }
+
+    if (account.passwordHash) {
+      if (!parsed.data.currentPassword) {
+        res.status(400).json({ error: 'Password saat ini wajib diisi.' });
+        return;
+      }
+      const matches = await verifyPassword(parsed.data.currentPassword, account.passwordHash);
+      if (!matches) {
+        res.status(401).json({ error: 'Password saat ini tidak sesuai.' });
+        return;
+      }
+    }
+
+    const passwordHash = await hashPassword(parsed.data.newPassword);
+    await db
+      .update(users)
+      .set({ passwordHash, updatedAt: new Date() })
+      .where(eq(users.id, account.id));
+
+    await logAdminActivity({
+      actorEmail: account.username ? `@${account.username}` : account.email,
+      action: 'Mengganti password sendiri',
+      entityType: 'Akun Admin',
+      entityTitle: account.name || account.username || account.email,
+    });
+
+    res.json({
+      success: true,
+      message: 'Password akun Anda berhasil diperbarui.',
+    });
+  } catch (error) {
+    console.error('POST /api/auth/change-password failed:', error);
+    res.status(500).json({ error: 'Gagal memperbarui password.' });
+  }
 });
 
 app.post('/api/auth/password-login', async (req, res) => {
@@ -543,6 +700,7 @@ app.post('/api/auth/password-login', async (req, res) => {
       role: account.role,
     });
 
+    res.setHeader('Set-Cookie', serializeAdminSessionCookie(token));
     res.json({
       token,
       user: {
@@ -551,6 +709,7 @@ app.post('/api/auth/password-login', async (req, res) => {
         username: account.username,
         name: account.name,
         role: account.role,
+        authMode: 'password',
       },
     });
   } catch (error) {
@@ -751,6 +910,13 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
       updatePayload.googleMapsDirectionsUrl = data.googleMapsDirectionsUrl;
     } else if (data.mapLat !== undefined && data.mapLng !== undefined) {
       updatePayload.googleMapsDirectionsUrl = buildGoogleMapsDirectionsUrl(data.mapLat, data.mapLng);
+    }
+    if (data.googleMapsReviewsUrl !== undefined && data.googleMapsReviewsUrl !== '') {
+      updatePayload.googleMapsReviewsUrl = data.googleMapsReviewsUrl;
+    }
+    if (data.googleMapsPlaceId !== undefined) {
+      updatePayload.googleMapsPlaceId = data.googleMapsPlaceId;
+      clearGoogleReviewsCache();
     }
     if (data.instagramUrl !== undefined) updatePayload.instagramUrl = data.instagramUrl;
     if (data.instagramHandle !== undefined) updatePayload.instagramHandle = data.instagramHandle;
@@ -1320,6 +1486,221 @@ app.delete('/api/admin/news/:id', requireAdmin, async (req: AuthRequest, res) =>
   }
 });
 
+// ---------- ADMIN GA4 SETTINGS & ANALYTICS ----------
+app.get('/api/admin/ga-settings', requireAdmin, async (_req, res) => {
+  try {
+    await ensureDatabaseSeeded();
+    const [row] = await db
+      .select({
+        gaMeasurementId: siteSettings.gaMeasurementId,
+        gaPropertyId: siteSettings.gaPropertyId,
+        gaLastSyncedAt: siteSettings.gaLastSyncedAt,
+      })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+
+    const measurementId = row?.gaMeasurementId || process.env['GA4_MEASUREMENT_ID']?.trim() || '';
+    const propertyId = row?.gaPropertyId || process.env['GA4_PROPERTY_ID']?.trim() || '';
+    const hasCreds = hasGa4ServiceAccountCredentials();
+
+    let status: 'connected' | 'missing_config' | 'missing_credentials' | 'error' = 'missing_config';
+    let statusMessage = 'Isi Measurement ID dan Property ID GA4 untuk mulai menghubungkan data.';
+    if (!propertyId && !measurementId) {
+      status = 'missing_config';
+      statusMessage = 'GA4 Measurement ID dan Property ID belum diatur.';
+    } else if (!propertyId) {
+      status = 'missing_config';
+      statusMessage = 'GA4 Property ID belum diatur. Laporan dashboard membutuhkan Property ID numerik.';
+    } else if (!hasCreds) {
+      status = 'missing_credentials';
+      statusMessage =
+        'Kredensial service account read-only (GA4_CLIENT_EMAIL & GA4_PRIVATE_KEY) belum diatur pada environment server.';
+    } else {
+      status = 'connected';
+      statusMessage = 'Terkonfigurasi. Laporan ditarik langsung dari Google Analytics 4 Data API.';
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      settings: {
+        measurementId,
+        propertyId,
+        hasServiceAccountCredentials: hasCreds,
+        status,
+        statusMessage,
+        lastSyncedAt: row?.gaLastSyncedAt ? row.gaLastSyncedAt.toISOString() : null,
+      },
+    });
+  } catch (error) {
+    console.error('GET /api/admin/ga-settings failed:', error);
+    res.status(500).json({ error: 'Gagal memuat konfigurasi Google Analytics.' });
+  }
+});
+
+app.put('/api/admin/ga-settings', requireAdmin, async (req: AuthRequest, res) => {
+  const parsed = gaSettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Konfigurasi GA4 tidak valid.',
+    });
+    return;
+  }
+  try {
+    await ensureDatabaseSeeded();
+    const measurementId = parsed.data.measurementId.toUpperCase();
+    const propertyId = parsed.data.propertyId;
+    await db
+      .update(siteSettings)
+      .set({
+        gaMeasurementId: measurementId,
+        gaPropertyId: propertyId,
+        updatedAt: new Date(),
+      })
+      .where(eq(siteSettings.id, 1));
+    clearGa4Cache();
+
+    await logAdminActivity({
+      actorEmail: req.dbUser!.email,
+      action: 'Memperbarui',
+      entityType: 'Integrasi GA4',
+      entityTitle: measurementId || propertyId || 'Konfigurasi dikosongkan',
+    });
+
+    res.json({
+      success: true,
+      measurementId,
+      propertyId,
+      hasServiceAccountCredentials: hasGa4ServiceAccountCredentials(),
+    });
+  } catch (error) {
+    console.error('PUT /api/admin/ga-settings failed:', error);
+    res.status(500).json({ error: 'Gagal menyimpan konfigurasi Google Analytics.' });
+  }
+});
+
+app.get('/api/admin/analytics/overview', requireAdmin, async (req, res) => {
+  const range = resolveGaDateRange(
+    typeof req.query['preset'] === 'string' ? req.query['preset'] : '30d',
+    typeof req.query['startDate'] === 'string' ? req.query['startDate'] : undefined,
+    typeof req.query['endDate'] === 'string' ? req.query['endDate'] : undefined
+  );
+  try {
+    await ensureDatabaseSeeded();
+    const [row] = await db
+      .select({ gaPropertyId: siteSettings.gaPropertyId })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+    const propertyId = row?.gaPropertyId || process.env['GA4_PROPERTY_ID']?.trim() || '';
+    if (!propertyId || !hasGa4ServiceAccountCredentials()) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(
+        emptyGa4Overview(
+          range,
+          !propertyId
+            ? 'GA4 Property ID belum dikonfigurasi pada menu Pengaturan GA4.'
+            : 'Kredensial service account GA4 (GA4_CLIENT_EMAIL & GA4_PRIVATE_KEY) belum diatur di environment server.'
+        )
+      );
+      return;
+    }
+
+    const payload = await fetchGa4Overview(propertyId, range);
+    if (!payload.cached) {
+      await db
+        .update(siteSettings)
+        .set({ gaLastSyncedAt: new Date() })
+        .where(eq(siteSettings.id, 1));
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(payload);
+  } catch (error) {
+    console.error('GET /api/admin/analytics/overview failed:', error);
+    res.status(502).json(
+      emptyGa4Overview(
+        range,
+        error instanceof Error ? error.message : 'Gagal menarik laporan dari GA4 Data API.'
+      )
+    );
+  }
+});
+
+app.get('/api/admin/analytics/conversions', requireAdmin, async (req, res) => {
+  const range = resolveGaDateRange(
+    typeof req.query['preset'] === 'string' ? req.query['preset'] : '30d',
+    typeof req.query['startDate'] === 'string' ? req.query['startDate'] : undefined,
+    typeof req.query['endDate'] === 'string' ? req.query['endDate'] : undefined
+  );
+  try {
+    await ensureDatabaseSeeded();
+    const [row] = await db
+      .select({ gaPropertyId: siteSettings.gaPropertyId })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+    const propertyId = row?.gaPropertyId || process.env['GA4_PROPERTY_ID']?.trim() || '';
+    if (!propertyId || !hasGa4ServiceAccountCredentials()) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(
+        emptyGa4Conversions(
+          range,
+          !propertyId
+            ? 'GA4 Property ID belum dikonfigurasi.'
+            : 'Kredensial service account GA4 belum diatur di environment server.'
+        )
+      );
+      return;
+    }
+
+    const payload = await fetchGa4Conversions(propertyId, range);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(payload);
+  } catch (error) {
+    console.error('GET /api/admin/analytics/conversions failed:', error);
+    res.status(502).json(
+      emptyGa4Conversions(
+        range,
+        error instanceof Error ? error.message : 'Gagal menarik data konversi dari GA4.'
+      )
+    );
+  }
+});
+
+app.get('/api/admin/analytics/realtime', requireAdmin, async (_req, res) => {
+  try {
+    await ensureDatabaseSeeded();
+    const [row] = await db
+      .select({ gaPropertyId: siteSettings.gaPropertyId })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+    const propertyId = row?.gaPropertyId || process.env['GA4_PROPERTY_ID']?.trim() || '';
+    if (!propertyId || !hasGa4ServiceAccountCredentials()) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(
+        emptyGa4Realtime(
+          !propertyId
+            ? 'GA4 Property ID belum dikonfigurasi.'
+            : 'Kredensial service account GA4 belum diatur di environment server.'
+        )
+      );
+      return;
+    }
+
+    const payload = await fetchGa4Realtime(propertyId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(payload);
+  } catch (error) {
+    console.error('GET /api/admin/analytics/realtime failed:', error);
+    res.status(502).json(
+      emptyGa4Realtime(
+        error instanceof Error ? error.message : 'Gagal menarik data realtime dari GA4.'
+      )
+    );
+  }
+});
+
 // ---------- ADMIN CONTACT MESSAGES (INBOX) ----------
 app.get('/api/admin/messages', requireAdmin, async (_req, res) => {
   try {
@@ -1328,6 +1709,7 @@ app.get('/api/admin/messages', requireAdmin, async (_req, res) => {
       .from(contactMessages)
       .orderBy(desc(contactMessages.createdAt), desc(contactMessages.id));
     res.json({
+      emailNotificationConfigured: isSmtpConfigured(),
       messages: rows.map((m) => ({
         ...m,
         createdAt: m.createdAt.toISOString(),

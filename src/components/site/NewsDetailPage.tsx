@@ -8,6 +8,7 @@ import {
 } from '../../utils/cmsLogic';
 import { SmartImage } from './SmartImage';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { trackGaEvent } from '../../lib/analytics';
 
 interface NewsDetailPageProps {
   slug: string;
@@ -213,6 +214,12 @@ export function NewsDetailPage({
             href={waUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() =>
+              trackGaEvent('click_whatsapp', {
+                source: 'news_detail',
+                article_slug: slug,
+              })
+            }
             className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#D71920] hover:bg-[#B8141A] text-white font-semibold text-sm transition-colors whitespace-nowrap shrink-0"
           >
             <MessageCircle className="w-4 h-4" aria-hidden="true" />

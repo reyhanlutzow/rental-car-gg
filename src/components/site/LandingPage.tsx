@@ -13,6 +13,7 @@ import { PortfolioReviewsSection } from './PortfolioReviewsSection';
 import { ContactFormCard } from './ContactFormCard';
 import { SiteFooter } from './SiteFooter';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { trackGaEvent } from '../../lib/analytics';
 
 const BRIGHT_HERO_FALLBACK = '/src/assets/images/hero_bright_corporate_1798448336920.jpg';
 const LEGACY_DARK_HERO = '/src/assets/images/hero_golden_fleet_1798443916671.jpg';
@@ -84,8 +85,7 @@ export function LandingPage({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-16 sm:pt-16 sm:pb-20 lg:pt-20 lg:pb-24">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             <div className="lg:col-span-6 space-y-6">
-              <div className="inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#D71920]">
-                <span className="w-6 h-[2px] bg-[#D71920]" aria-hidden="true" />
+              <div className="inline-flex items-center text-xs font-semibold uppercase tracking-[0.14em] text-[#D71920]">
                 {settings.legalName}
               </div>
 
@@ -249,7 +249,7 @@ export function LandingPage({
       />
 
       {/* D. PORTOFOLIO & REVIEW */}
-      <PortfolioReviewsSection clients={clients} reviews={reviews} />
+      <PortfolioReviewsSection clients={clients} reviews={reviews} logoOnly />
 
       {/* E. BERITA & ARTIKEL PREVIEW */}
       <section id="berita" className="py-16 lg:py-22 bg-[#FFFFFF] border-t border-[#E5E7EB] scroll-mt-20">
@@ -415,6 +415,7 @@ export function LandingPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <a
                   href={`tel:${settings.phoneDial}`}
+                  onClick={() => trackGaEvent('click_phone', { source: 'home_location' })}
                   className="flex items-center gap-3 p-4 rounded-xl bg-[#FFFFFF] border border-[#E5E7EB] hover:border-[#D71920] shadow-xs transition-colors"
                 >
                   <Phone className="w-4 h-4 text-[#D71920] shrink-0" aria-hidden="true" />
@@ -429,6 +430,7 @@ export function LandingPage({
                   href={waUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackGaEvent('click_whatsapp', { source: 'home_location_card' })}
                   className="flex items-center gap-3 p-4 rounded-xl bg-[#FFFFFF] border border-[#E5E7EB] hover:border-[#D71920] shadow-xs transition-colors"
                 >
                   <MessageCircle className="w-4 h-4 text-[#D71920] shrink-0" aria-hidden="true" />
@@ -468,6 +470,7 @@ export function LandingPage({
                   href={waUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackGaEvent('click_whatsapp', { source: 'home_location_cta' })}
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#FFFFFF] border border-[#252525]/25 hover:border-[#252525] text-[#252525] text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <MessageCircle className="w-4 h-4 text-[#D71920]" aria-hidden="true" />

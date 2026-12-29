@@ -3,9 +3,11 @@ import {
   Briefcase,
   Building2,
   Car,
+  ChartNoAxesCombined,
   Crown,
   ExternalLink,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -46,9 +48,12 @@ import {
   WebsiteSettingsAdminPanel,
 } from './CmsSettingsPanels';
 import { AdminUsersPanel, MessagesAdminPanel } from './CmsMessagesAndUsersPanels';
+import { CmsAnalyticsPanel } from './CmsAnalyticsPanel';
+import { CmsChangePasswordPanel } from './CmsChangePasswordPanel';
 
 type AdminTab =
   | 'overview'
+  | 'analytics'
   | 'messages'
   | 'profile'
   | 'clients'
@@ -58,10 +63,12 @@ type AdminTab =
   | 'news'
   | 'location'
   | 'users'
+  | 'change-password'
   | 'settings';
 
 const SIDEBAR_ITEMS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'analytics', label: 'Website Analytics', icon: ChartNoAxesCombined },
   { id: 'messages', label: 'Pesan Masuk', icon: Inbox },
   { id: 'profile', label: 'Profile Perusahaan', icon: Building2 },
   { id: 'clients', label: 'Portofolio / Klien', icon: Users },
@@ -71,6 +78,7 @@ const SIDEBAR_ITEMS: { id: AdminTab; label: string; icon: typeof LayoutDashboard
   { id: 'news', label: 'Berita / News', icon: Newspaper },
   { id: 'location', label: 'Lokasi dan Kontak', icon: MapPin },
   { id: 'users', label: 'Kelola Admin', icon: UserPlus },
+  { id: 'change-password', label: 'Ganti Password', icon: KeyRound },
   { id: 'settings', label: 'Pengaturan Website', icon: Settings },
 ];
 
@@ -100,6 +108,7 @@ export function CmsAdminDashboard({
   const [reviews, setReviews] = useState<ReviewDTO[]>([]);
   const [news, setNews] = useState<NewsArticleDTO[]>([]);
   const [messages, setMessages] = useState<ContactMessageDTO[]>([]);
+  const [emailNotificationConfigured, setEmailNotificationConfigured] = useState<boolean | undefined>(undefined);
   const [adminAccounts, setAdminAccounts] = useState<AdminUserDTO[]>([]);
   const [resetRequests, setResetRequests] = useState<PasswordResetRequestDTO[]>([]);
   const isSuperAdmin = user.role === 'super_admin';
@@ -138,7 +147,14 @@ export function CmsAdminDashboard({
       if (cRes.ok) setClients(c.clients || []);
       if (rRes.ok) setReviews(r.reviews || []);
       if (nRes.ok) setNews(n.news || []);
-      if (mRes.ok) setMessages(m.messages || []);
+      if (mRes.ok) {
+        setMessages(m.messages || []);
+        setEmailNotificationConfigured(
+          typeof m.emailNotificationConfigured === 'boolean'
+            ? m.emailNotificationConfigured
+            : undefined
+        );
+      }
       if (uRes.ok) setAdminAccounts(u.users || []);
       if (prRes && prRes.ok && pr) setResetRequests(pr.requests || []);
     } catch (err) {
@@ -412,9 +428,16 @@ export function CmsAdminDashboard({
                 </div>
               )}
 
+              {activeTab === 'analytics' && (
+                <CmsAnalyticsPanel
+                  onSettingsChanged={onPublicDataChanged}
+                  notify={notify}
+                />
+              )}
               {activeTab === 'messages' && (
                 <MessagesAdminPanel
                   items={messages}
+                  emailNotificationConfigured={emailNotificationConfigured}
                   onReload={loadAll}
                   notify={notify}
                 />
@@ -477,6 +500,9 @@ export function CmsAdminDashboard({
                   onReload={loadAll}
                   notify={notify}
                 />
+              )}
+              {activeTab === 'change-password' && (
+                <CmsChangePasswordPanel user={user} notify={notify} />
               )}
               {activeTab === 'settings' && settings && (
                 <WebsiteSettingsAdminPanel

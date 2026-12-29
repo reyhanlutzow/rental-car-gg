@@ -72,6 +72,11 @@ export const DEFAULT_SITE_SETTINGS = {
   mapLng: 107.0625,
   mapEmbedUrl: 'https://maps.google.com/maps?q=-6.2145,107.0625&z=15&output=embed',
   googleMapsDirectionsUrl: 'https://www.google.com/maps/dir/?api=1&destination=-6.2145,107.0625',
+  googleMapsReviewsUrl: 'https://share.google/yWnOZdo3DbFE8NlFh',
+  googleMapsPlaceId: '',
+  gaMeasurementId: '',
+  gaPropertyId: '',
+  gaLastSyncedAt: null,
 
   instagramUrl: 'https://www.instagram.com/sewamobiltambun',
   instagramHandle: '@sewamobiltambun',

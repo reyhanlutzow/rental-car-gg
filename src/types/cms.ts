@@ -49,6 +49,9 @@ export interface SiteSettingsDTO {
   mapLng: number;
   mapEmbedUrl: string;
   googleMapsDirectionsUrl: string;
+  googleMapsReviewsUrl?: string;
+  googleMapsPlaceId?: string;
+  gaMeasurementId?: string;
   instagramUrl: string;
   instagramHandle: string;
   tiktokUrl: string;
@@ -195,4 +198,136 @@ export interface AdminOverviewDTO {
   unreadMessages: number;
   pendingPasswordResets: number;
   recentActivities: ActivityLogDTO[];
+}
+
+export interface GoogleMapsReviewItem {
+  authorName: string;
+  authorUri: string;
+  authorPhotoUri: string;
+  rating: number;
+  text: string;
+  relativeTime: string;
+  publishTime: string;
+  googleMapsUri: string;
+}
+
+export interface GoogleMapsReviewsPayload {
+  available: boolean;
+  configured: boolean;
+  quotaExceeded?: boolean;
+  reason?: string;
+  placeName?: string;
+  rating?: number | null;
+  userRatingCount?: number;
+  reviewsUrl: string;
+  writeReviewUrl?: string;
+  reviews: GoogleMapsReviewItem[];
+  fetchedAt?: string;
+}
+
+export type Ga4DatePreset = 'today' | 'yesterday' | '7d' | '28d' | '30d' | '90d' | 'custom';
+
+export interface Ga4SettingsDTO {
+  measurementId: string;
+  propertyId: string;
+  hasServiceAccountCredentials: boolean;
+  status: 'connected' | 'missing_config' | 'missing_credentials' | 'error';
+  statusMessage: string;
+  lastSyncedAt: string | null;
+}
+
+export interface Ga4OverviewPayload {
+  configured: boolean;
+  dataSource: 'Google Analytics 4 Data API';
+  propertyId?: string;
+  range: { preset: Ga4DatePreset; startDate: string; endDate: string };
+  fetchedAt: string;
+  cached?: boolean;
+  error?: string;
+  summary: {
+    totalUsers: number;
+    activeUsers: number;
+    newUsers: number;
+    sessions: number;
+    pageViews: number;
+    engagementRate: number;
+    avgEngagementDurationSec: number;
+  };
+  dailyTrend: Array<{
+    date: string;
+    label: string;
+    activeUsers: number;
+    pageViews: number;
+    sessions: number;
+  }>;
+  trafficSources: Array<{
+    channel: string;
+    sessions: number;
+    users: number;
+  }>;
+  deviceCategories: Array<{
+    device: string;
+    users: number;
+    sessions: number;
+  }>;
+  geoDistribution: Array<{
+    country: string;
+    city: string;
+    users: number;
+    sessions: number;
+  }>;
+  topLandingPages: Array<{
+    pagePath: string;
+    sessions: number;
+    users: number;
+  }>;
+  topPages: Array<{
+    pagePath: string;
+    pageTitle: string;
+    pageViews: number;
+    users: number;
+  }>;
+}
+
+export interface Ga4ConversionsPayload {
+  configured: boolean;
+  dataSource: 'Google Analytics 4 Data API';
+  range: { preset: Ga4DatePreset; startDate: string; endDate: string };
+  fetchedAt: string;
+  cached?: boolean;
+  error?: string;
+  totals: {
+    sessions: number;
+    clickWhatsapp: number;
+    clickPhone: number;
+    viewVehicle: number;
+    clickVehicle: number;
+    generateLead: number;
+    aiChatStart: number;
+    aiChatWhatsapp: number;
+    leadConversionRate: number;
+    inquiryInteractionRate: number;
+  };
+  events: Array<{
+    eventName: string;
+    eventCount: number;
+    users: number;
+  }>;
+  topVehicles: Array<{
+    vehicleName: string;
+    views: number;
+    clicks: number;
+  }>;
+}
+
+export interface Ga4RealtimePayload {
+  configured: boolean;
+  dataSource: 'Google Analytics 4 Realtime API';
+  fetchedAt: string;
+  cached?: boolean;
+  error?: string;
+  activeUsers: number;
+  byDevice: Array<{ device: string; activeUsers: number }>;
+  topActivePages: Array<{ pageTitle: string; activeUsers: number }>;
+  trafficSources: Array<{ source: string; activeUsers: number }>;
 }
