@@ -20,13 +20,21 @@ export function NewsAdminPanel({
   items,
   onReload,
   notify,
+  canPublish = true,
+  readOnly = false,
 }: {
   items: NewsArticleDTO[];
   onReload: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
+  canPublish?: boolean;
+  readOnly?: boolean;
 }) {
   const [editing, setEditing] = useState<Partial<NewsArticleDTO> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'published' | 'archived'>('all');
+
+  const visibleItems =
+    statusFilter === 'all' ? items : items.filter((item) => item.status === statusFilter);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,7 +54,12 @@ export function NewsAdminPanel({
           thumbnailUrl: editing.thumbnailUrl || '',
           authorName: editing.authorName || 'Tim Golden Gemilang',
           publishedAt: editing.publishedAt || new Date().toISOString().slice(0, 10),
-          status: editing.status === 'draft' ? 'draft' : 'published',
+          status:
+            editing.status === 'draft' || editing.status === 'archived'
+              ? editing.status
+              : canPublish
+              ? 'published'
+              : 'draft',
           seoTitle: editing.seoTitle || '',
           seoDescription: editing.seoDescription || '',
         }),
@@ -81,34 +94,67 @@ export function NewsAdminPanel({
         <div>
           <h2 className="font-display font-bold text-xl text-[#252525]">Berita / News</h2>
           <p className="text-sm text-[#777777]">
-            Tulis artikel dengan rich text editor, atur status Draft/Published, serta metadata SEO.
+            Kelola artikel dengan workflow Draft, Published, dan Archived beserta metadata SEO.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            setEditing({
-              title: '',
-              slug: '',
-              category: 'Informasi Perusahaan',
-              excerpt: '',
-              contentHtml: '<p>Tulis isi berita di sini...</p>',
-              thumbnailUrl: '',
-              authorName: 'Tim Golden Gemilang',
-              publishedAt: new Date().toISOString().slice(0, 10),
-              status: 'draft',
-              seoTitle: '',
-              seoDescription: '',
-            })
-          }
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] text-white text-sm font-semibold shrink-0"
-        >
-          <Plus className="w-4 h-4 text-[#D71920]" />
-          Tulis Berita
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() =>
+              setEditing({
+                title: '',
+                slug: '',
+                category: 'Informasi Perusahaan',
+                excerpt: '',
+                contentHtml: '<p>Tulis isi berita di sini...</p>',
+                thumbnailUrl: '',
+                authorName: 'Tim Golden Gemilang',
+                publishedAt: new Date().toISOString().slice(0, 10),
+                status: 'draft',
+                seoTitle: '',
+                seoDescription: '',
+              })
+            }
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] text-white text-sm font-semibold shrink-0"
+          >
+            <Plus className="w-4 h-4 text-[#D71920]" />
+            Tulis Berita
+          </button>
+        )}
       </div>
 
-      {editing && (
+      {!readOnly && !canPublish && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          Administrator membatasi hak publikasi berita untuk Editor. Anda dapat menyimpan artikel sebagai{' '}
+          <strong>Draft</strong> atau <strong>Archived</strong> untuk ditinjau Administrator.
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'all', label: `Semua (${items.length})` },
+            { id: 'draft', label: `Draft (${items.filter((i) => i.status === 'draft').length})` },
+            { id: 'published', label: `Published (${items.filter((i) => i.status === 'published').length})` },
+            { id: 'archived', label: `Archived (${items.filter((i) => i.status === 'archived').length})` },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setStatusFilter(tab.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              statusFilter === tab.id
+                ? 'bg-[#D71920] text-white'
+                : 'bg-white border border-slate-200 text-[#252525] hover:bg-[#F3F4F6]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {!readOnly && editing && (
         <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="font-display font-semibold text-base text-[#252525]">
@@ -180,16 +226,22 @@ export function NewsAdminPanel({
               <label className="block text-sm font-medium text-[#252525] mb-1">Status Publikasi</label>
               <select
                 value={editing.status || 'draft'}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const nextStatus =
+                    val === 'published' || val === 'archived' ? val : 'draft';
                   setEditing({
                     ...editing,
-                    status: e.target.value === 'published' ? 'published' : 'draft',
-                  })
-                }
+                    status: nextStatus,
+                  });
+                }}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm bg-white"
               >
                 <option value="draft">Draft</option>
-                <option value="published">Published</option>
+                <option value="published" disabled={!canPublish && editing.status !== 'published'}>
+                  Published{!canPublish ? ' (Dibatasi Administrator)' : ''}
+                </option>
+                <option value="archived">Archived</option>
               </select>
             </div>
           </div>
@@ -281,7 +333,7 @@ export function NewsAdminPanel({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
-            {items.map((item) => (
+            {visibleItems.map((item) => (
               <tr key={item.id} className="hover:bg-[#F3F4F6]/60">
                 <td className="py-3 px-4">
                   <div className="flex items-center gap-3">
@@ -304,11 +356,19 @@ export function NewsAdminPanel({
                 </td>
                 <td className="py-3 px-4">
                   <span
-                    className={`text-xs font-semibold ${
-                      item.status === 'published' ? 'text-emerald-700' : 'text-amber-700'
+                    className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${
+                      item.status === 'published'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : item.status === 'archived'
+                        ? 'bg-slate-100 text-slate-600 border border-slate-200'
+                        : 'bg-amber-50 text-amber-700 border border-amber-200'
                     }`}
                   >
-                    {item.status === 'published' ? 'Published' : 'Draft'}
+                    {item.status === 'published'
+                      ? 'Published'
+                      : item.status === 'archived'
+                      ? 'Archived'
+                      : 'Draft'}
                   </span>
                 </td>
                 <td className="py-3 px-4 text-right">
@@ -324,26 +384,37 @@ export function NewsAdminPanel({
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setEditing(item)}
-                      aria-label={`Edit ${item.title}`}
-                      className="p-2 rounded-lg border border-slate-200 text-[#252525]"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item)}
-                      aria-label={`Hapus ${item.title}`}
-                      className="p-2 rounded-lg border border-slate-200 text-red-600"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!readOnly && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setEditing(item)}
+                          aria-label={`Edit ${item.title}`}
+                          className="p-2 rounded-lg border border-slate-200 text-[#252525]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item)}
+                          aria-label={`Hapus ${item.title}`}
+                          className="p-2 rounded-lg border border-slate-200 text-red-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </td>
               </tr>
             ))}
+            {visibleItems.length === 0 && (
+              <tr>
+                <td colSpan={5} className="py-8 px-4 text-center text-sm text-[#777777]">
+                  Tidak ada berita pada status ini.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

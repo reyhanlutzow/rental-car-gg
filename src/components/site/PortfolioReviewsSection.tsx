@@ -85,24 +85,24 @@ export function PortfolioReviewsSection({
           <div
             ref={clientRef}
             data-testid="home-clients-logo-carousel"
-            className="flex flex-nowrap items-center gap-10 sm:gap-14 overflow-x-auto no-scrollbar snap-x snap-mandatory py-6 px-2"
+            className="flex flex-nowrap items-center gap-12 sm:gap-16 lg:gap-20 overflow-x-auto no-scrollbar snap-x snap-mandatory py-8 px-2"
           >
             {clients.map((client) => (
               <div
                 key={client.id}
                 title={client.companyName}
-                className="snap-start shrink-0 h-16 sm:h-20 min-w-[128px] sm:min-w-[152px] flex items-center justify-center transition-transform duration-200 hover:scale-105"
+                className="snap-start shrink-0 h-24 sm:h-28 md:h-32 min-w-[180px] sm:min-w-[220px] flex items-center justify-center transition-transform duration-200 hover:scale-105"
               >
                 {client.logoUrl ? (
                   <SmartImage
                     src={client.logoUrl}
                     alt={`Logo ${client.companyName}`}
-                    className="max-h-14 sm:max-h-16 max-w-[148px] w-auto object-contain"
+                    className="max-h-20 sm:max-h-24 md:max-h-28 max-w-[200px] sm:max-w-[240px] w-auto object-contain"
                   />
                 ) : (
                   <div
                     aria-label={client.companyName}
-                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#F3F4F6] text-[#252525] font-display font-bold text-lg sm:text-xl tracking-wider flex items-center justify-center opacity-90"
+                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#F3F4F6] text-[#252525] font-display font-bold text-2xl sm:text-3xl tracking-wider flex items-center justify-center opacity-90"
                   >
                     {client.monogram || 'CL'}
                   </div>

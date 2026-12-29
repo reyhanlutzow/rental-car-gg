@@ -15,7 +15,9 @@ export const users = pgTable('users', {
   username: text('username').unique(),
   passwordHash: text('password_hash'),
   name: text('name').notNull().default(''),
-  role: text('role').notNull().default('viewer'), // 'super_admin' | 'admin' | 'viewer'
+  role: text('role').notNull().default('viewer'), // 'administrator' | 'editor' | 'viewer'
+  isActive: boolean('is_active').notNull().default(true),
+  lastLoginAt: timestamp('last_login_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -77,6 +79,12 @@ export const siteSettings = pgTable('site_settings', {
   seoDescription: text('seo_description').notNull(),
   footerDescription: text('footer_description').notNull(),
   copyrightText: text('copyright_text').notNull(),
+
+  editorCanPublishNews: boolean('editor_can_publish_news').notNull().default(true),
+  aiChatEnabled: boolean('ai_chat_enabled').notNull().default(true),
+  aiAssistantName: text('ai_assistant_name').notNull().default('GG Agent'),
+  aiWelcomeMessage: text('ai_welcome_message').notNull().default(''),
+  aiCustomInstructions: text('ai_custom_instructions').notNull().default(''),
 
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -142,7 +150,7 @@ export const newsArticles = pgTable('news_articles', {
   thumbnailUrl: text('thumbnail_url').notNull(),
   authorName: text('author_name').notNull().default('Tim Golden Gemilang'),
   publishedAt: text('published_at').notNull(),
-  status: text('status').notNull().default('published'), // 'draft' | 'published'
+  status: text('status').notNull().default('published'), // 'draft' | 'published' | 'archived'
   seoTitle: text('seo_title').notNull().default(''),
   seoDescription: text('seo_description').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -151,10 +159,13 @@ export const newsArticles = pgTable('news_articles', {
 
 export const activityLogs = pgTable('activity_logs', {
   id: serial('id').primaryKey(),
+  userId: integer('user_id'),
+  actorName: text('actor_name').notNull().default(''),
   actorEmail: text('actor_email').notNull(),
   action: text('action').notNull(),
   entityType: text('entity_type').notNull(),
   entityTitle: text('entity_title').notNull(),
+  changedData: text('changed_data').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

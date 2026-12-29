@@ -62,6 +62,11 @@ export interface SiteSettingsDTO {
   seoDescription: string;
   footerDescription: string;
   copyrightText: string;
+  editorCanPublishNews?: boolean;
+  aiChatEnabled?: boolean;
+  aiAssistantName?: string;
+  aiWelcomeMessage?: string;
+  aiCustomInstructions?: string;
   updatedAt?: string;
 }
 
@@ -126,7 +131,7 @@ export interface NewsArticleDTO {
   thumbnailUrl: string;
   authorName: string;
   publishedAt: string;
-  status: 'draft' | 'published';
+  status: 'draft' | 'published' | 'archived';
   seoTitle: string;
   seoDescription: string;
   createdAt?: string;
@@ -135,10 +140,13 @@ export interface NewsArticleDTO {
 
 export interface ActivityLogDTO {
   id: number;
+  userId?: number | null;
+  actorName?: string;
   actorEmail: string;
   action: string;
   entityType: string;
   entityTitle: string;
+  changedData?: string;
   createdAt: string;
 }
 
@@ -161,7 +169,7 @@ export interface ContactMessageDTO {
   createdAt: string;
 }
 
-export type AdminRole = 'super_admin' | 'admin' | 'viewer';
+export type AdminRole = 'administrator' | 'editor' | 'viewer';
 
 export interface AdminUserDTO {
   id: number;
@@ -171,8 +179,18 @@ export interface AdminUserDTO {
   hasPassword: boolean;
   name: string;
   role: AdminRole;
+  isActive: boolean;
   isPending: boolean;
+  lastLoginAt: string | null;
   createdAt: string;
+}
+
+export interface AiChatSettingsDTO {
+  aiChatEnabled: boolean;
+  aiAssistantName: string;
+  aiWelcomeMessage: string;
+  aiCustomInstructions: string;
+  geminiKeyConfigured: boolean;
 }
 
 export interface PasswordResetRequestDTO {

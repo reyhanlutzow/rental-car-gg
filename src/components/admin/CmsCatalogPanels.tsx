@@ -12,10 +12,12 @@ export function VehiclesAdminPanel({
   items,
   onReload,
   notify,
+  readOnly = false,
 }: {
   items: VehicleDTO[];
   onReload: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
+  readOnly?: boolean;
 }) {
   const [editing, setEditing] = useState<Partial<VehicleDTO> | null>(null);
   const [saving, setSaving] = useState(false);
@@ -122,17 +124,19 @@ export function VehiclesAdminPanel({
             Ditampilkan sebagai carousel horizontal satu baris tanpa harga di halaman utama.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] hover:bg-[#383838] text-white text-sm font-semibold whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4 text-[#D71920]" />
-          Tambah Kendaraan
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] hover:bg-[#383838] text-white text-sm font-semibold whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4 text-[#D71920]" />
+            Tambah Kendaraan
+          </button>
+        )}
       </div>
 
-      {editing && (
+      {!readOnly && editing && (
         <form
           onSubmit={handleSave}
           className="bg-white rounded-xl border border-slate-200 p-6 space-y-5"
@@ -279,7 +283,7 @@ export function VehiclesAdminPanel({
               <th className="py-3 px-4">Kendaraan</th>
               <th className="py-3 px-4">Kategori</th>
               <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4 text-right">Aksi</th>
+              {!readOnly && <th className="py-3 px-4 text-right">Aksi</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
@@ -305,8 +309,9 @@ export function VehiclesAdminPanel({
                 <td className="py-3 px-4">
                   <button
                     type="button"
+                    disabled={readOnly}
                     onClick={() => handleToggleActive(item)}
-                    className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold disabled:cursor-default ${
                       item.isActive ? 'text-emerald-700' : 'text-slate-500'
                     }`}
                   >
@@ -314,30 +319,32 @@ export function VehiclesAdminPanel({
                     {item.isActive ? 'Aktif' : 'Nonaktif'}
                   </button>
                 </td>
-                <td className="py-3 px-4 text-right">
-                  <div className="inline-flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddingCategory(false);
-                        setNewCategoryName('');
-                        setEditing(item);
-                      }}
-                      aria-label={`Edit ${item.name}`}
-                      className="p-2 rounded-lg border border-slate-200 text-[#252525] hover:border-[#D71920]"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item)}
-                      aria-label={`Hapus ${item.name}`}
-                      className="p-2 rounded-lg border border-slate-200 text-red-600 hover:border-red-300"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </td>
+                {!readOnly && (
+                  <td className="py-3 px-4 text-right">
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingCategory(false);
+                          setNewCategoryName('');
+                          setEditing(item);
+                        }}
+                        aria-label={`Edit ${item.name}`}
+                        className="p-2 rounded-lg border border-slate-200 text-[#252525] hover:border-[#D71920]"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item)}
+                        aria-label={`Hapus ${item.name}`}
+                        className="p-2 rounded-lg border border-slate-200 text-red-600 hover:border-red-300"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -352,10 +359,12 @@ export function ServicesAdminPanel({
   items,
   onReload,
   notify,
+  readOnly = false,
 }: {
   items: ServiceDTO[];
   onReload: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
+  readOnly?: boolean;
 }) {
   const [editing, setEditing] = useState<Partial<ServiceDTO> | null>(null);
   const [saving, setSaving] = useState(false);
@@ -409,26 +418,28 @@ export function ServicesAdminPanel({
           <h2 className="font-display font-bold text-xl text-[#252525]">Layanan Kami</h2>
           <p className="text-sm text-[#777777]">Kelola daftar layanan sewa mobil yang tampil di halaman utama.</p>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            setEditing({
-              title: '',
-              iconName: 'Car',
-              imageUrl: '',
-              description: '',
-              displayOrder: items.length + 1,
-              isActive: true,
-            })
-          }
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] hover:bg-[#383838] text-white text-sm font-semibold shrink-0"
-        >
-          <Plus className="w-4 h-4 text-[#D71920]" />
-          Tambah Layanan
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() =>
+              setEditing({
+                title: '',
+                iconName: 'Car',
+                imageUrl: '',
+                description: '',
+                displayOrder: items.length + 1,
+                isActive: true,
+              })
+            }
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] hover:bg-[#383838] text-white text-sm font-semibold shrink-0"
+          >
+            <Plus className="w-4 h-4 text-[#D71920]" />
+            Tambah Layanan
+          </button>
+        )}
       </div>
 
-      {editing && (
+      {!readOnly && editing && (
         <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="font-display font-semibold text-base text-[#252525]">
@@ -539,24 +550,26 @@ export function ServicesAdminPanel({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setEditing(item)}
-                aria-label={`Edit ${item.title}`}
-                className="p-2 rounded-lg border border-slate-200 text-[#252525]"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDelete(item)}
-                aria-label={`Hapus ${item.title}`}
-                className="p-2 rounded-lg border border-slate-200 text-red-600"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEditing(item)}
+                  aria-label={`Edit ${item.title}`}
+                  className="p-2 rounded-lg border border-slate-200 text-[#252525]"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(item)}
+                  aria-label={`Hapus ${item.title}`}
+                  className="p-2 rounded-lg border border-slate-200 text-red-600"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -569,10 +582,12 @@ export function ClientsAdminPanel({
   items,
   onReload,
   notify,
+  readOnly = false,
 }: {
   items: ClientDTO[];
   onReload: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
+  readOnly?: boolean;
 }) {
   const [editing, setEditing] = useState<Partial<ClientDTO> | null>(null);
   const [saving, setSaving] = useState(false);
@@ -628,26 +643,28 @@ export function ClientsAdminPanel({
             Gunakan logo perusahaan hanya apabila telah memiliki izin resmi dari klien terkait.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            setEditing({
-              companyName: '',
-              logoUrl: '',
-              monogram: '',
-              description: '',
-              displayOrder: items.length + 1,
-              isActive: true,
-            })
-          }
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] text-white text-sm font-semibold shrink-0"
-        >
-          <Plus className="w-4 h-4 text-[#D71920]" />
-          Tambah Klien
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() =>
+              setEditing({
+                companyName: '',
+                logoUrl: '',
+                monogram: '',
+                description: '',
+                displayOrder: items.length + 1,
+                isActive: true,
+              })
+            }
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] text-white text-sm font-semibold shrink-0"
+          >
+            <Plus className="w-4 h-4 text-[#D71920]" />
+            Tambah Klien
+          </button>
+        )}
       </div>
 
-      {editing && (
+      {!readOnly && editing && (
         <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="font-display font-semibold text-base text-[#252525]">
@@ -750,14 +767,16 @@ export function ClientsAdminPanel({
                 <p className="mt-1 text-xs text-[#777777] tabular-nums">Urutan #{item.displayOrder} · {item.isActive ? 'Aktif' : 'Disembunyikan'}</p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button type="button" onClick={() => setEditing(item)} aria-label={`Edit ${item.companyName}`} className="p-2 rounded-lg border border-slate-200 text-[#252525]">
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button type="button" onClick={() => handleDelete(item)} aria-label={`Hapus ${item.companyName}`} className="p-2 rounded-lg border border-slate-200 text-red-600">
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button type="button" onClick={() => setEditing(item)} aria-label={`Edit ${item.companyName}`} className="p-2 rounded-lg border border-slate-200 text-[#252525]">
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button type="button" onClick={() => handleDelete(item)} aria-label={`Hapus ${item.companyName}`} className="p-2 rounded-lg border border-slate-200 text-red-600">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -770,10 +789,12 @@ export function ReviewsAdminPanel({
   items,
   onReload,
   notify,
+  readOnly = false,
 }: {
   items: ReviewDTO[];
   onReload: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
+  readOnly?: boolean;
 }) {
   const [editing, setEditing] = useState<Partial<ReviewDTO> | null>(null);
   const [saving, setSaving] = useState(false);
@@ -830,29 +851,31 @@ export function ReviewsAdminPanel({
           <h2 className="font-display font-bold text-xl text-[#252525]">Review / Testimoni</h2>
           <p className="text-sm text-[#777777]">Ganti placeholder contoh dengan ulasan asli dari pelanggan Anda.</p>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            setEditing({
-              customerName: '',
-              customerRole: '',
-              avatarUrl: '',
-              rating: 5,
-              reviewText: '',
-              reviewDate: new Date().toISOString().slice(0, 10),
-              isVisible: true,
-              isSamplePlaceholder: false,
-              displayOrder: items.length + 1,
-            })
-          }
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] text-white text-sm font-semibold shrink-0"
-        >
-          <Plus className="w-4 h-4 text-[#D71920]" />
-          Tambah Ulasan
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() =>
+              setEditing({
+                customerName: '',
+                customerRole: '',
+                avatarUrl: '',
+                rating: 5,
+                reviewText: '',
+                reviewDate: new Date().toISOString().slice(0, 10),
+                isVisible: true,
+                isSamplePlaceholder: false,
+                displayOrder: items.length + 1,
+              })
+            }
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#252525] text-white text-sm font-semibold shrink-0"
+          >
+            <Plus className="w-4 h-4 text-[#D71920]" />
+            Tambah Ulasan
+          </button>
+        )}
       </div>
 
-      {editing && (
+      {!readOnly && editing && (
         <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="font-display font-semibold text-base text-[#252525]">
@@ -963,14 +986,16 @@ export function ReviewsAdminPanel({
               </p>
               <p className="mt-1 text-sm text-[#777777] leading-relaxed">{item.reviewText}</p>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button type="button" onClick={() => setEditing(item)} aria-label={`Edit ulasan ${item.customerName}`} className="p-2 rounded-lg border border-slate-200 text-[#252525]">
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-              <button type="button" onClick={() => handleDelete(item)} aria-label={`Hapus ulasan ${item.customerName}`} className="p-2 rounded-lg border border-slate-200 text-red-600">
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button type="button" onClick={() => setEditing(item)} aria-label={`Edit ulasan ${item.customerName}`} className="p-2 rounded-lg border border-slate-200 text-[#252525]">
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button type="button" onClick={() => handleDelete(item)} aria-label={`Hapus ulasan ${item.customerName}`} className="p-2 rounded-lg border border-slate-200 text-red-600">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>

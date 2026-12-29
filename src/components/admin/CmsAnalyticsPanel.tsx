@@ -84,9 +84,14 @@ const EVENT_LABELS: Record<string, string> = {
 interface CmsAnalyticsPanelProps {
   onSettingsChanged?: () => void;
   notify: (msg: string, isError?: boolean) => void;
+  canEditSettings?: boolean;
 }
 
-export function CmsAnalyticsPanel({ onSettingsChanged, notify }: CmsAnalyticsPanelProps) {
+export function CmsAnalyticsPanel({
+  onSettingsChanged,
+  notify,
+  canEditSettings = true,
+}: CmsAnalyticsPanelProps) {
   const [subTab, setSubTab] = useState<AnalyticsSubTab>('overview');
   const [preset, setPreset] = useState<Ga4DatePreset>('30d');
   const [customStart, setCustomStart] = useState(() => {
@@ -118,6 +123,7 @@ export function CmsAnalyticsPanel({ onSettingsChanged, notify }: CmsAnalyticsPan
   }, [preset, customStart, customEnd]);
 
   const loadSettings = useCallback(async () => {
+    if (!canEditSettings) return;
     try {
       const res = await authFetch('/api/admin/ga-settings');
       const json = await res.json();
@@ -129,7 +135,7 @@ export function CmsAnalyticsPanel({ onSettingsChanged, notify }: CmsAnalyticsPan
     } catch {
       // handled gracefully by settings UI
     }
-  }, []);
+  }, [canEditSettings]);
 
   const loadReports = useCallback(async () => {
     setLoadingData(true);
@@ -221,14 +227,16 @@ export function CmsAnalyticsPanel({ onSettingsChanged, notify }: CmsAnalyticsPan
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2.5">
-        <button
-          type="button"
-          onClick={() => setSubTab('settings')}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-semibold"
-        >
-          <Settings className="w-3.5 h-3.5" />
-          Buka Pengaturan GA4
-        </button>
+        {canEditSettings && (
+          <button
+            type="button"
+            onClick={() => setSubTab('settings')}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-semibold"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            Buka Pengaturan GA4
+          </button>
+        )}
         <button
           type="button"
           onClick={loadReports}
@@ -297,14 +305,16 @@ export function CmsAnalyticsPanel({ onSettingsChanged, notify }: CmsAnalyticsPan
       {/* Sub-navigation tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         {(
-          [
-            { id: 'overview', label: 'Overview', icon: BarChart3 },
-            { id: 'traffic', label: 'Traffic Analytics', icon: TrendingUp },
-            { id: 'conversions', label: 'Business Conversions', icon: Target },
-            { id: 'realtime', label: 'Realtime', icon: Activity },
-            { id: 'settings', label: 'GA4 Settings', icon: Settings },
-          ] as { id: AnalyticsSubTab; label: string; icon: typeof BarChart3 }[]
-        ).map((tab) => {
+            [
+              { id: 'overview', label: 'Overview', icon: BarChart3 },
+              { id: 'traffic', label: 'Traffic Analytics', icon: TrendingUp },
+              { id: 'conversions', label: 'Business Conversions', icon: Target },
+              { id: 'realtime', label: 'Realtime', icon: Activity },
+              ...(canEditSettings
+                ? [{ id: 'settings' as const, label: 'GA4 Settings', icon: Settings }]
+                : []),
+            ] as { id: AnalyticsSubTab; label: string; icon: typeof BarChart3 }[]
+          ).map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
           return (
@@ -849,7 +859,7 @@ export function CmsAnalyticsPanel({ onSettingsChanged, notify }: CmsAnalyticsPan
       )}
 
       {/* GA4 SETTINGS TAB */}
-      {subTab === 'settings' && (
+      {canEditSettings && subTab === 'settings' && (
         <form onSubmit={handleSaveGaSettings} className="bg-white rounded-xl border border-slate-200 p-6 space-y-5 max-w-2xl">
           <div>
             <h3 className="font-display font-bold text-base text-[#252525]">Pengaturan Google Analytics 4</h3>

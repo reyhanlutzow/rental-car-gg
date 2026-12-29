@@ -158,6 +158,11 @@ export function mapSiteSettingsRow(
     seoDescription: row.seoDescription,
     footerDescription: row.footerDescription,
     copyrightText: row.copyrightText,
+    editorCanPublishNews: row.editorCanPublishNews,
+    aiChatEnabled: row.aiChatEnabled,
+    aiAssistantName: row.aiAssistantName || 'GG Agent',
+    aiWelcomeMessage: row.aiWelcomeMessage || '',
+    aiCustomInstructions: row.aiCustomInstructions || '',
     updatedAt: row.updatedAt?.toISOString(),
   };
 }
@@ -214,15 +219,25 @@ export async function getPublicSitePayload() {
       ]);
 
     const settings = mapSiteSettingsRow(settingsRows[0]);
+    // Strip internal AI prompt instructions & admin policy from public payload
+    const publicSettings: SiteSettingsDTO = {
+      ...settings,
+      aiCustomInstructions: undefined,
+      editorCanPublishNews: undefined,
+    };
     return {
-      settings,
+      settings: publicSettings,
       vehicles: activeVehicles,
       services: activeServices,
       clients: activeClients,
       reviews: visibleReviews,
       news: publishedNews.map((n) => ({
         ...n,
-        status: (n.status === 'draft' ? 'draft' : 'published') as 'draft' | 'published',
+        status: (n.status === 'draft'
+          ? 'draft'
+          : n.status === 'archived'
+          ? 'archived'
+          : 'published') as 'draft' | 'published' | 'archived',
       })),
     };
   } catch (error) {
@@ -280,17 +295,23 @@ export async function getAdminOverview(): Promise<AdminOverviewDTO> {
 }
 
 export async function logAdminActivity(params: {
+  userId?: number | null;
+  actorName?: string;
   actorEmail: string;
   action: string;
   entityType: string;
   entityTitle: string;
+  changedData?: string;
 }) {
   try {
     await db.insert(activityLogs).values({
+      userId: params.userId ?? null,
+      actorName: (params.actorName || '').slice(0, 120),
       actorEmail: params.actorEmail,
       action: params.action,
       entityType: params.entityType,
-      entityTitle: params.entityTitle.slice(0, 140),
+      entityTitle: params.entityTitle.slice(0, 160),
+      changedData: (params.changedData || '').slice(0, 1000),
     });
   } catch (error) {
     console.error('Failed to write activity log:', error);

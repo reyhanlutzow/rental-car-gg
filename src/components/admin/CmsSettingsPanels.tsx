@@ -19,10 +19,12 @@ export function ProfileAdminPanel({
   settings,
   onReload,
   notify,
+  readOnly = false,
 }: {
   settings: SiteSettingsDTO;
   onReload: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
+  readOnly?: boolean;
 }) {
   const [form, setForm] = useState(settings);
   const [saving, setSaving] = useState(false);
@@ -68,6 +70,7 @@ export function ProfileAdminPanel({
         </p>
       </div>
 
+      <fieldset disabled={readOnly} className="space-y-6 disabled:opacity-80">
       <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
         <h3 className="font-display font-semibold text-base text-[#252525]">Hero Section</h3>
         <div>
@@ -251,13 +254,17 @@ export function ProfileAdminPanel({
         </div>
       </div>
 
-      <button
-        type="submit"
-        disabled={saving}
-        className="px-6 py-3 rounded-lg bg-[#252525] hover:bg-[#383838] disabled:opacity-50 text-white text-sm font-semibold"
-      >
-        {saving ? 'Menyimpan...' : 'Simpan Profile Perusahaan'}
-      </button>
+      </fieldset>
+
+      {!readOnly && (
+        <button
+          type="submit"
+          disabled={saving}
+          className="px-6 py-3 rounded-lg bg-[#252525] hover:bg-[#383838] disabled:opacity-50 text-white text-sm font-semibold"
+        >
+          {saving ? 'Menyimpan...' : 'Simpan Profile Perusahaan'}
+        </button>
+      )}
     </form>
   );
 }
@@ -267,10 +274,12 @@ export function LocationAdminPanel({
   settings,
   onReload,
   notify,
+  readOnly = false,
 }: {
   settings: SiteSettingsDTO;
   onReload: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
+  readOnly?: boolean;
 }) {
   const [form, setForm] = useState(settings);
   const [saving, setSaving] = useState(false);
@@ -316,6 +325,7 @@ export function LocationAdminPanel({
         <h2 className="font-display font-bold text-xl text-[#252525]">Lokasi dan Kontak</h2>
         <p className="text-sm text-[#777777]">Perbarui alamat kantor, koordinat Google Maps, dan kontak perusahaan.</p>
       </div>
+      <fieldset disabled={readOnly} className="space-y-6 disabled:opacity-80">
       <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
@@ -442,9 +452,13 @@ export function LocationAdminPanel({
         </div>
       </div>
 
-      <button type="submit" disabled={saving} className="px-6 py-3 rounded-lg bg-[#252525] hover:bg-[#383838] disabled:opacity-50 text-white text-sm font-semibold">
-        {saving ? 'Menyimpan...' : 'Simpan Lokasi & Kontak'}
-      </button>
+      </fieldset>
+
+      {!readOnly && (
+        <button type="submit" disabled={saving} className="px-6 py-3 rounded-lg bg-[#252525] hover:bg-[#383838] disabled:opacity-50 text-white text-sm font-semibold">
+          {saving ? 'Menyimpan...' : 'Simpan Lokasi & Kontak'}
+        </button>
+      )}
     </form>
   );
 }
@@ -486,6 +500,7 @@ export function WebsiteSettingsAdminPanel({
         seoDescription: form.seoDescription,
         footerDescription: form.footerDescription,
         copyrightText: form.copyrightText,
+        editorCanPublishNews: form.editorCanPublishNews !== false,
       });
       notify('Pengaturan website berhasil disimpan.');
       await onReload();
@@ -549,6 +564,24 @@ export function WebsiteSettingsAdminPanel({
           <div>
             <label className="block text-sm font-medium text-[#252525] mb-1">Copyright Footer</label>
             <input type="text" value={form.copyrightText} onChange={(e) => setForm({ ...form, copyrightText: e.target.value })} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div className="pt-4 border-t border-slate-100">
+            <label className="flex items-start justify-between gap-4 p-4 rounded-xl border border-slate-200 bg-[#F3F4F6] cursor-pointer">
+              <div>
+                <p className="font-display font-semibold text-sm text-[#252525]">
+                  Izinkan Editor Mempublikasikan Berita Langsung
+                </p>
+                <p className="mt-0.5 text-xs text-[#777777]">
+                  Jika dinonaktifkan, Editor hanya dapat menyimpan berita sebagai Draft atau Archived, dan publikasi hanya dapat dilakukan oleh Administrator.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={form.editorCanPublishNews !== false}
+                onChange={(e) => setForm({ ...form, editorCanPublishNews: e.target.checked })}
+                className="w-5 h-5 mt-0.5 accent-[#D71920] shrink-0"
+              />
+            </label>
           </div>
         </div>
       </div>

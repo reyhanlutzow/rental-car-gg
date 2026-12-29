@@ -7,7 +7,16 @@ function getSessionSecret(): string {
 }
 
 const SCRYPT_KEYLEN = 64;
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+export function getSessionTimeoutMinutes(): number {
+  const raw = Number(process.env['SESSION_TTL_MINUTES'] || '120');
+  if (!Number.isFinite(raw)) return 120;
+  return Math.min(1440, Math.max(5, Math.round(raw)));
+}
+
+export function getSessionTtlMs(): number {
+  return getSessionTimeoutMinutes() * 60 * 1000;
+}
 
 export interface CustomSessionPayload {
   userId: number;
@@ -51,17 +60,27 @@ export async function verifyPassword(password: string, storedHash: string | null
   }
 }
 
-export function createAdminSessionToken(params: Omit<CustomSessionPayload, 'exp'>): string {
+export function createAdminSessionToken(params: Omit<CustomSessionPayload, 'exp'>): {
+  token: string;
+  expiresAt: number;
+  timeoutMinutes: number;
+} {
+  const timeoutMinutes = getSessionTimeoutMinutes();
+  const expiresAt = Date.now() + timeoutMinutes * 60 * 1000;
   const payload: CustomSessionPayload = {
     ...params,
-    exp: Date.now() + SESSION_TTL_MS,
+    exp: expiresAt,
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
     .createHmac('sha256', getSessionSecret())
     .update(encoded)
     .digest('base64url');
-  return `gg.${encoded}.${sig}`;
+  return {
+    token: `gg.${encoded}.${sig}`,
+    expiresAt,
+    timeoutMinutes,
+  };
 }
 
 export function verifyAdminSessionToken(token: string): CustomSessionPayload | null {
@@ -120,7 +139,10 @@ export function clearFailedLogins(key: string): void {
 }
 
 export const ADMIN_SESSION_COOKIE_NAME = 'gg_admin_session';
-export const ADMIN_SESSION_MAX_AGE_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
+
+export function getAdminSessionMaxAgeSeconds(): number {
+  return Math.floor(getSessionTtlMs() / 1000);
+}
 
 export function parseCookieHeader(header: string | undefined): Record<string, string> {
   const result: Record<string, string> = {};
@@ -140,11 +162,11 @@ export function parseCookieHeader(header: string | undefined): Record<string, st
   return result;
 }
 
-export function serializeAdminSessionCookie(token: string): string {
+export function serializeAdminSessionCookie(token: string, maxAgeSeconds?: number): string {
   return [
     `${ADMIN_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
-    `Max-Age=${ADMIN_SESSION_MAX_AGE_SECONDS}`,
+    `Max-Age=${maxAgeSeconds ?? getAdminSessionMaxAgeSeconds()}`,
     'HttpOnly',
     'Secure',
     'SameSite=None',

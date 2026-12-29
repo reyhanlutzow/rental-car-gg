@@ -8,6 +8,7 @@ import { createServer as createViteServer } from 'vite';
 
 import { db } from './src/db/index.ts';
 import {
+  activityLogs,
   clients,
   contactMessages,
   mediaAssets,
@@ -28,21 +29,38 @@ import {
   mapSiteSettingsRow,
 } from './src/db/cmsQueries.ts';
 import {
-  requireAdmin,
+  requireAdministrator,
+  requireAnyAdminMember,
   requireAuth,
-  requireSuperAdmin,
+  requireEditorOrAdmin,
   type AuthRequest,
 } from './src/middleware/auth.ts';
 import {
   clearFailedLogins,
   createAdminSessionToken,
+  getSessionTimeoutMinutes,
   hashPassword,
   isLoginRateLimited,
+  parseCookieHeader,
   recordFailedLogin,
   serializeAdminSessionCookie,
   serializeClearAdminSessionCookie,
+  verifyAdminSessionToken,
   verifyPassword,
+  ADMIN_SESSION_COOKIE_NAME,
 } from './src/lib/adminAuth.ts';
+import {
+  canChangeOwnRole,
+  canDisableOrDemoteLastAdmin,
+  canPublishNews,
+  containsSystemSettingsKeys,
+  getRolePermissions,
+  normalizeNewsStatus,
+  normalizeRole,
+  resolveNewsActivityAction,
+  summarizeChangedFields,
+  type AppRole,
+} from './src/lib/rbac.ts';
 import { isSmtpConfigured, sendContactEmailToSuperAdmin } from './src/lib/mailer.ts';
 import {
   clearGa4Cache,
@@ -141,7 +159,7 @@ const newsSchema = z.object({
   }),
   authorName: z.string().trim().max(100).optional().default('Tim Golden Gemilang'),
   publishedAt: z.string().trim().min(4).max(40),
-  status: z.enum(['draft', 'published']).optional().default('published'),
+  status: z.enum(['draft', 'published', 'archived']).optional().default('draft'),
   seoTitle: z.string().trim().max(200).optional().default(''),
   seoDescription: z.string().trim().max(320).optional().default(''),
 });
@@ -217,6 +235,14 @@ const settingsSchema = z.object({
   seoDescription: z.string().trim().max(320).optional(),
   footerDescription: z.string().trim().max(500).optional(),
   copyrightText: z.string().trim().max(200).optional(),
+  editorCanPublishNews: z.boolean().optional(),
+});
+
+const aiSettingsSchema = z.object({
+  aiChatEnabled: z.boolean(),
+  aiAssistantName: z.string().trim().min(2, 'Nama asisten minimal 2 karakter.').max(60),
+  aiWelcomeMessage: z.string().trim().max(400).optional().default(''),
+  aiCustomInstructions: z.string().trim().max(2000).optional().default(''),
 });
 
 const chatSchema = z.object({
@@ -253,7 +279,7 @@ const forgotPasswordSchema = z.object({
 
 const inviteAdminSchema = z
   .object({
-    authMethod: z.enum(['google', 'password']).optional().default('google'),
+    authMethod: z.enum(['google', 'password']).optional().default('password'),
     email: z.string().trim().toLowerCase().email('Format email tidak valid.').max(160).optional().or(z.literal('')),
     username: z
       .string()
@@ -263,8 +289,9 @@ const inviteAdminSchema = z
       .optional()
       .or(z.literal('')),
     password: z.string().min(8, 'Password minimal 8 karakter.').max(128).optional().or(z.literal('')),
-    name: z.string().trim().min(2, 'Nama admin minimal 2 karakter.').max(120),
-    role: z.enum(['admin', 'viewer']).optional().default('admin'),
+    name: z.string().trim().min(2, 'Nama lengkap minimal 2 karakter.').max(120),
+    role: z.enum(['administrator', 'editor', 'viewer']).optional().default('editor'),
+    isActive: z.boolean().optional().default(true),
   })
   .superRefine((val, ctx) => {
     if (val.authMethod === 'password') {
@@ -278,6 +305,23 @@ const inviteAdminSchema = z
       ctx.addIssue({ code: 'custom', message: 'Email Google wajib diisi.', path: ['email'] });
     }
   });
+
+const updateAdminUserSchema = z.object({
+  name: z.string().trim().min(2, 'Nama lengkap minimal 2 karakter.').max(120).optional(),
+  email: z.string().trim().toLowerCase().email('Format email tidak valid.').max(160).optional(),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9._-]{3,40}$/, 'Username hanya boleh huruf kecil, angka, titik, garis bawah, atau strip (3-40 karakter).')
+    .optional(),
+  role: z.enum(['administrator', 'editor', 'viewer']).optional(),
+  isActive: z.boolean().optional(),
+});
+
+const statusUpdateSchema = z.object({
+  isActive: z.boolean(),
+});
 
 const setPasswordSchema = z.object({
   newPassword: z.string().min(8, 'Password baru minimal 8 karakter.').max(128),
@@ -311,7 +355,7 @@ const resolveResetSchema = z.object({
 });
 
 const roleUpdateSchema = z.object({
-  role: z.enum(['admin', 'viewer']),
+  role: z.enum(['administrator', 'editor', 'viewer']),
 });
 
 function parseIdParam(raw: string): number | null {
@@ -451,6 +495,13 @@ app.post('/api/chat', async (req, res) => {
         .orderBy(asc(services.displayOrder), asc(services.id)),
     ]);
 
+    if (settings.aiChatEnabled === false) {
+      res.status(503).json({
+        error: 'Layanan chat asisten sedang dinonaktifkan sementara oleh Administrator. Silakan hubungi kami via WhatsApp.',
+      });
+      return;
+    }
+
     const baseSystemInstruction = buildAiCatalogPromptContext({
       brandName: settings.brandName,
       legalName: settings.legalName,
@@ -463,10 +514,16 @@ app.post('/api/chat', async (req, res) => {
       profileAbout: settings.profileAbout,
     });
 
+    const assistantName = settings.aiAssistantName || 'GG Agent';
+    const customInstr = settings.aiCustomInstructions?.trim()
+      ? `\n\nINSTRUKSI TAMBAHAN DARI ADMINISTRATOR:\n${settings.aiCustomInstructions.trim()}`
+      : '';
+    const identityLine = `\n\nNama asisten Anda adalah ${assistantName}.`;
+
     const systemInstruction =
       parsed.data.lang === 'en'
-        ? `${baseSystemInstruction}\n\nIMPORTANT LANGUAGE RULE: Respond fluently and professionally in ENGLISH. Do not use em-dash symbols.`
-        : baseSystemInstruction;
+        ? `${baseSystemInstruction}${identityLine}${customInstr}\n\nIMPORTANT LANGUAGE RULE: Respond fluently and professionally in ENGLISH. Do not use em-dash symbols.`
+        : `${baseSystemInstruction}${identityLine}${customInstr}`;
 
     const reply = await generateGoldenAssistantReply({
       systemInstruction,
@@ -535,17 +592,18 @@ app.post('/api/public/contact', async (req, res) => {
       })
       .returning();
 
-    // Auto-notify Super Admin via SMTP email (non-blocking fail-safe)
+    // Auto-notify active Administrator via SMTP email (non-blocking fail-safe)
     void (async () => {
       try {
-        const superAdmins = await db
+        const administrators = await db
           .select({ email: users.email })
           .from(users)
-          .where(eq(users.role, 'super_admin'))
+          .where(and(eq(users.role, 'administrator'), eq(users.isActive, true)))
           .limit(1);
-        const superAdminEmail =
+        const adminEmail =
+          process.env['ADMINISTRATOR_EMAIL']?.trim() ||
           process.env['SUPER_ADMIN_EMAIL']?.trim() ||
-          superAdmins[0]?.email ||
+          administrators[0]?.email ||
           PROTECTED_OWNER_EMAIL;
         const result = await sendContactEmailToSuperAdmin({
           id: created.id,
@@ -554,7 +612,7 @@ app.post('/api/public/contact', async (req, res) => {
           subject: created.subject,
           message: created.message,
           receivedAt: created.createdAt.toLocaleString('id-ID'),
-          superAdminEmail,
+          superAdminEmail: adminEmail,
         });
         if (!result.sent && result.reason === 'error') {
           console.error('Contact auto-email failed:', result.detail);
@@ -577,26 +635,69 @@ app.post('/api/public/contact', async (req, res) => {
 });
 
 // ---------- AUTH ME & USERNAME/PASSWORD LOGIN ----------
-app.get('/api/auth/me', requireAuth, (req: AuthRequest, res) => {
+app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({
-    user: {
-      uid: req.dbUser!.uid,
-      email: req.dbUser!.email,
-      username: req.dbUser!.username,
-      name: req.dbUser!.name,
-      role: req.dbUser!.role,
-      authMode: req.authMode || 'firebase',
-    },
-  });
+  try {
+    await ensureDatabaseSeeded();
+    const [settingsRow] = await db
+      .select({ editorCanPublishNews: siteSettings.editorCanPublishNews })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+    const editorCanPublishNews = settingsRow?.editorCanPublishNews ?? true;
+    res.json({
+      user: {
+        id: req.dbUser!.id,
+        uid: req.dbUser!.uid,
+        email: req.dbUser!.email,
+        username: req.dbUser!.username,
+        name: req.dbUser!.name,
+        role: req.dbUser!.role,
+        authMode: req.authMode || 'firebase',
+      },
+      sessionExpiresAt: req.sessionExpiresAt ?? null,
+      sessionTimeoutMinutes: getSessionTimeoutMinutes(),
+      permissions: getRolePermissions(req.dbUser!.role),
+      editorCanPublishNews,
+    });
+  } catch (error) {
+    console.error('GET /api/auth/me failed:', error);
+    res.status(500).json({ error: 'Gagal memuat informasi sesi.' });
+  }
 });
 
-app.post('/api/auth/logout', (_req, res) => {
+app.post('/api/auth/logout', async (req, res) => {
+  try {
+    let token = '';
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice('Bearer '.length).trim();
+    } else {
+      const cookies = parseCookieHeader(req.headers.cookie);
+      if (cookies[ADMIN_SESSION_COOKIE_NAME]) token = cookies[ADMIN_SESSION_COOKIE_NAME];
+    }
+    if (token.startsWith('gg.')) {
+      const payload = verifyAdminSessionToken(token);
+      if (payload) {
+        const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, payload.userId)).limit(1);
+        await logAdminActivity({
+          userId: payload.userId,
+          actorName: u?.name || payload.username,
+          actorEmail: payload.username ? `@${payload.username}` : payload.email,
+          action: 'Logout',
+          entityType: 'Autentikasi',
+          entityTitle: payload.username ? `@${payload.username}` : payload.email,
+        });
+      }
+    }
+  } catch {
+    // non-fatal during logout
+  }
   res.setHeader('Set-Cookie', serializeClearAdminSessionCookie());
   res.json({ success: true });
 });
 
-app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res) => {
+app.post('/api/auth/change-password', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const parsed = changeOwnPasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -634,6 +735,8 @@ app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res)
       .where(eq(users.id, account.id));
 
     await logAdminActivity({
+      userId: account.id,
+      actorName: account.name,
       actorEmail: account.username ? `@${account.username}` : account.email,
       action: 'Mengganti password sendiri',
       entityType: 'Akun Admin',
@@ -661,7 +764,7 @@ app.post('/api/auth/password-login', async (req, res) => {
   const rateKey = `${req.ip || 'unknown'}:${normalizedUsername}`;
   if (isLoginRateLimited(rateKey)) {
     res.status(429).json({
-      error: 'Terlalu banyak percobaan gagal. Silakan tunggu 10 menit atau ajukan reset password ke Super Admin.',
+      error: 'Terlalu banyak percobaan gagal. Silakan tunggu 10 menit atau ajukan reset password ke Administrator.',
     });
     return;
   }
@@ -686,29 +789,58 @@ app.post('/api/auth/password-login', async (req, res) => {
       return;
     }
 
-    if (account.role !== 'admin' && account.role !== 'super_admin') {
-      res.status(403).json({ error: 'Akun Anda belum memiliki akses Administrator.' });
+    if (account.isActive === false) {
+      res.status(403).json({
+        error: 'Akun Anda sedang dinonaktifkan. Hubungi Administrator untuk mengaktifkan kembali.',
+      });
       return;
     }
 
+    const role = normalizeRole(account.role);
     clearFailedLogins(rateKey);
-    const token = createAdminSessionToken({
+
+    await db
+      .update(users)
+      .set({ lastLoginAt: new Date(), updatedAt: new Date() })
+      .where(eq(users.id, account.id));
+
+    const { token, expiresAt, timeoutMinutes } = createAdminSessionToken({
       userId: account.id,
       uid: account.uid,
       username: account.username || normalizedUsername,
       email: account.email,
-      role: account.role,
+      role,
     });
 
-    res.setHeader('Set-Cookie', serializeAdminSessionCookie(token));
+    await logAdminActivity({
+      userId: account.id,
+      actorName: account.name,
+      actorEmail: account.username ? `@${account.username}` : account.email,
+      action: 'Login',
+      entityType: 'Autentikasi',
+      entityTitle: `${account.name} (${role})`,
+    });
+
+    const [settingsRow] = await db
+      .select({ editorCanPublishNews: siteSettings.editorCanPublishNews })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+
+    res.setHeader('Set-Cookie', serializeAdminSessionCookie(token, timeoutMinutes * 60));
     res.json({
       token,
+      sessionExpiresAt: expiresAt,
+      sessionTimeoutMinutes: timeoutMinutes,
+      permissions: getRolePermissions(role),
+      editorCanPublishNews: settingsRow?.editorCanPublishNews ?? true,
       user: {
+        id: account.id,
         uid: account.uid,
         email: account.email,
         username: account.username,
         name: account.name,
-        role: account.role,
+        role,
         authMode: 'password',
       },
     });
@@ -729,7 +861,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   const neutralReply = {
     success: true,
     message:
-      'Jika akun ditemukan, permintaan reset password telah dikirim ke Super Admin. Silakan tunggu konfirmasi atau hubungi Super Admin.',
+      'Jika akun ditemukan, permintaan reset password telah dikirim ke Administrator. Silakan tunggu konfirmasi.',
   };
 
   try {
@@ -771,6 +903,8 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     }
 
     await logAdminActivity({
+      userId: account.id,
+      actorName: account.name,
       actorEmail: account.username ? `@${account.username}` : account.email,
       action: 'Meminta reset password',
       entityType: 'Akun Admin',
@@ -791,7 +925,7 @@ const uploadSchema = z.object({
   dataBase64: z.string().min(10),
 });
 
-app.post('/api/admin/upload', requireAdmin, async (req: AuthRequest, res) => {
+app.post('/api/admin/upload', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const parsed = uploadSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Format unggahan tidak valid.' });
@@ -830,7 +964,7 @@ app.post('/api/admin/upload', requireAdmin, async (req: AuthRequest, res) => {
 });
 
 // ---------- ADMIN OVERVIEW ----------
-app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
+app.get('/api/admin/overview', requireAnyAdminMember, async (_req, res) => {
   try {
     const overview = await getAdminOverview();
     res.json(overview);
@@ -841,9 +975,18 @@ app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
 });
 
 // ---------- ADMIN SETTINGS / PROFILE / LOCATION ----------
-app.get('/api/admin/settings', requireAdmin, async (_req, res) => {
+app.get('/api/admin/settings', requireAnyAdminMember, async (req: AuthRequest, res) => {
   try {
     const settings = await getSiteSettingsDto();
+    if (req.dbUser!.role !== 'administrator') {
+      res.json({
+        settings: {
+          ...settings,
+          aiCustomInstructions: undefined,
+        },
+      });
+      return;
+    }
     res.json({ settings });
   } catch (error) {
     console.error('GET /api/admin/settings failed:', error);
@@ -851,15 +994,28 @@ app.get('/api/admin/settings', requireAdmin, async (_req, res) => {
   }
 });
 
-app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
+app.put('/api/admin/settings', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const parsed = settingsSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data pengaturan tidak valid.' });
     return;
   }
 
+  const submittedKeys = Object.keys(req.body || {});
+  if (req.dbUser!.role === 'editor' && containsSystemSettingsKeys(submittedKeys)) {
+    res.status(403).json({
+      error: 'Editor tidak memiliki izin untuk mengubah konfigurasi sistem atau pengaturan website.',
+    });
+    return;
+  }
+
   try {
     await ensureDatabaseSeeded();
+    const [existingRow] = await db
+      .select()
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
     const data = parsed.data;
     const updatePayload: Partial<typeof siteSettings.$inferInsert> = {
       updatedAt: new Date(),
@@ -928,6 +1084,7 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
     if (data.seoDescription !== undefined) updatePayload.seoDescription = data.seoDescription;
     if (data.footerDescription !== undefined) updatePayload.footerDescription = data.footerDescription;
     if (data.copyrightText !== undefined) updatePayload.copyrightText = data.copyrightText;
+    if (data.editorCanPublishNews !== undefined) updatePayload.editorCanPublishNews = data.editorCanPublishNews;
 
     const [updated] = await db
       .update(siteSettings)
@@ -935,11 +1092,22 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
       .where(eq(siteSettings.id, 1))
       .returning();
 
+    const isSystem = containsSystemSettingsKeys(submittedKeys);
+    const changed = existingRow
+      ? summarizeChangedFields(
+          existingRow as unknown as Record<string, unknown>,
+          updated as unknown as Record<string, unknown>
+        )
+      : '';
+
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Memperbarui',
-      entityType: 'Pengaturan',
-      entityTitle: 'Profil / Lokasi / Pengaturan Website',
+      entityType: isSystem ? 'Pengaturan Website' : 'Profil / Lokasi',
+      entityTitle: isSystem ? 'Konfigurasi Sistem Website' : 'Konten Profil atau Kontak',
+      changedData: changed,
     });
 
     res.json({ settings: mapSiteSettingsRow(updated) });
@@ -949,8 +1117,145 @@ app.put('/api/admin/settings', requireAdmin, async (req: AuthRequest, res) => {
   }
 });
 
+// ---------- ADMIN AI CHAT SETTINGS (Administrator Only) ----------
+app.get('/api/admin/ai-settings', requireAdministrator, async (_req, res) => {
+  try {
+    const settings = await getSiteSettingsDto();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      settings: {
+        aiChatEnabled: settings.aiChatEnabled ?? true,
+        aiAssistantName: settings.aiAssistantName || 'GG Agent',
+        aiWelcomeMessage: settings.aiWelcomeMessage || '',
+        aiCustomInstructions: settings.aiCustomInstructions || '',
+        geminiKeyConfigured: Boolean(process.env['GEMINI_API_KEY']?.trim()),
+      },
+    });
+  } catch (error) {
+    console.error('GET /api/admin/ai-settings failed:', error);
+    res.status(500).json({ error: 'Gagal memuat konfigurasi AI Chat.' });
+  }
+});
+
+app.put('/api/admin/ai-settings', requireAdministrator, async (req: AuthRequest, res) => {
+  const parsed = aiSettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Konfigurasi AI Chat tidak valid.' });
+    return;
+  }
+  try {
+    await ensureDatabaseSeeded();
+    const [before] = await db
+      .select({
+        aiChatEnabled: siteSettings.aiChatEnabled,
+        aiAssistantName: siteSettings.aiAssistantName,
+        aiWelcomeMessage: siteSettings.aiWelcomeMessage,
+        aiCustomInstructions: siteSettings.aiCustomInstructions,
+      })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+
+    const [updated] = await db
+      .update(siteSettings)
+      .set({
+        aiChatEnabled: parsed.data.aiChatEnabled,
+        aiAssistantName: parsed.data.aiAssistantName,
+        aiWelcomeMessage: parsed.data.aiWelcomeMessage,
+        aiCustomInstructions: parsed.data.aiCustomInstructions,
+        updatedAt: new Date(),
+      })
+      .where(eq(siteSettings.id, 1))
+      .returning();
+
+    await logAdminActivity({
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: 'Mengubah konfigurasi',
+      entityType: 'AI Chat Settings',
+      entityTitle: updated.aiAssistantName,
+      changedData: before
+        ? summarizeChangedFields(before as Record<string, unknown>, {
+            aiChatEnabled: updated.aiChatEnabled,
+            aiAssistantName: updated.aiAssistantName,
+            aiWelcomeMessage: updated.aiWelcomeMessage,
+            aiCustomInstructions: updated.aiCustomInstructions,
+          })
+        : '',
+    });
+
+    res.json({
+      settings: {
+        aiChatEnabled: updated.aiChatEnabled,
+        aiAssistantName: updated.aiAssistantName,
+        aiWelcomeMessage: updated.aiWelcomeMessage,
+        aiCustomInstructions: updated.aiCustomInstructions,
+        geminiKeyConfigured: Boolean(process.env['GEMINI_API_KEY']?.trim()),
+      },
+    });
+  } catch (error) {
+    console.error('PUT /api/admin/ai-settings failed:', error);
+    res.status(500).json({ error: 'Gagal menyimpan konfigurasi AI Chat.' });
+  }
+});
+
+// ---------- ADMIN ACTIVITY LOGS (Append-Only Read, Administrator Only) ----------
+app.get('/api/admin/activity-logs', requireAdministrator, async (req, res) => {
+  try {
+    const rawLimit = Number(req.query['limit'] || '100');
+    const limit = Number.isFinite(rawLimit) ? Math.min(300, Math.max(10, Math.round(rawLimit))) : 100;
+    const rawUserId = typeof req.query['userId'] === 'string' ? Number(req.query['userId']) : null;
+    const moduleFilter = typeof req.query['module'] === 'string' ? req.query['module'].trim() : '';
+    const actionFilter = typeof req.query['action'] === 'string' ? req.query['action'].trim() : '';
+
+    const conditions = [];
+    if (rawUserId && Number.isInteger(rawUserId) && rawUserId > 0) {
+      conditions.push(eq(activityLogs.userId, rawUserId));
+    }
+    if (moduleFilter) {
+      conditions.push(eq(activityLogs.entityType, moduleFilter));
+    }
+    if (actionFilter) {
+      conditions.push(eq(activityLogs.action, actionFilter));
+    }
+
+    const rows =
+      conditions.length > 0
+        ? await db
+            .select()
+            .from(activityLogs)
+            .where(and(...conditions))
+            .orderBy(desc(activityLogs.createdAt), desc(activityLogs.id))
+            .limit(limit)
+        : await db
+            .select()
+            .from(activityLogs)
+            .orderBy(desc(activityLogs.createdAt), desc(activityLogs.id))
+            .limit(limit);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      logs: rows.map((l) => ({
+        id: l.id,
+        userId: l.userId,
+        actorName: l.actorName,
+        actorEmail: l.actorEmail,
+        action: l.action,
+        entityType: l.entityType,
+        entityTitle: l.entityTitle,
+        changedData: l.changedData,
+        createdAt: l.createdAt.toISOString(),
+      })),
+    });
+  } catch (error) {
+    console.error('GET /api/admin/activity-logs failed:', error);
+    res.status(500).json({ error: 'Gagal memuat riwayat aktivitas.' });
+  }
+});
+
 // ---------- ADMIN VEHICLES CRUD ----------
-app.get('/api/admin/vehicles', requireAdmin, async (_req, res) => {
+app.get('/api/admin/vehicles', requireAnyAdminMember, async (_req, res) => {
   try {
     await ensureDatabaseSeeded();
     const rows = await db
@@ -964,7 +1269,7 @@ app.get('/api/admin/vehicles', requireAdmin, async (_req, res) => {
   }
 });
 
-app.post('/api/admin/vehicles', requireAdmin, async (req: AuthRequest, res) => {
+app.post('/api/admin/vehicles', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const parsed = vehicleSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data kendaraan tidak valid.' });
@@ -973,7 +1278,9 @@ app.post('/api/admin/vehicles', requireAdmin, async (req: AuthRequest, res) => {
   try {
     const [created] = await db.insert(vehicles).values(parsed.data).returning();
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menambahkan',
       entityType: 'Kendaraan',
       entityTitle: created.name,
@@ -985,7 +1292,7 @@ app.post('/api/admin/vehicles', requireAdmin, async (req: AuthRequest, res) => {
   }
 });
 
-app.put('/api/admin/vehicles/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.put('/api/admin/vehicles/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID kendaraan tidak valid.' });
@@ -997,6 +1304,7 @@ app.put('/api/admin/vehicles/:id', requireAdmin, async (req: AuthRequest, res) =
     return;
   }
   try {
+    const [before] = await db.select().from(vehicles).where(eq(vehicles.id, id)).limit(1);
     const [updated] = await db
       .update(vehicles)
       .set({ ...parsed.data, updatedAt: new Date() })
@@ -1007,10 +1315,18 @@ app.put('/api/admin/vehicles/:id', requireAdmin, async (req: AuthRequest, res) =
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Mengubah',
       entityType: 'Kendaraan',
       entityTitle: updated.name,
+      changedData: before
+        ? summarizeChangedFields(
+            before as unknown as Record<string, unknown>,
+            updated as unknown as Record<string, unknown>
+          )
+        : '',
     });
     res.json({ vehicle: updated });
   } catch (error) {
@@ -1019,7 +1335,7 @@ app.put('/api/admin/vehicles/:id', requireAdmin, async (req: AuthRequest, res) =
   }
 });
 
-app.delete('/api/admin/vehicles/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.delete('/api/admin/vehicles/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID kendaraan tidak valid.' });
@@ -1032,7 +1348,9 @@ app.delete('/api/admin/vehicles/:id', requireAdmin, async (req: AuthRequest, res
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menghapus',
       entityType: 'Kendaraan',
       entityTitle: deleted.name,
@@ -1045,7 +1363,7 @@ app.delete('/api/admin/vehicles/:id', requireAdmin, async (req: AuthRequest, res
 });
 
 // ---------- ADMIN SERVICES CRUD ----------
-app.get('/api/admin/services', requireAdmin, async (_req, res) => {
+app.get('/api/admin/services', requireAnyAdminMember, async (_req, res) => {
   try {
     await ensureDatabaseSeeded();
     const rows = await db
@@ -1059,7 +1377,7 @@ app.get('/api/admin/services', requireAdmin, async (_req, res) => {
   }
 });
 
-app.post('/api/admin/services', requireAdmin, async (req: AuthRequest, res) => {
+app.post('/api/admin/services', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const parsed = serviceSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data layanan tidak valid.' });
@@ -1068,7 +1386,9 @@ app.post('/api/admin/services', requireAdmin, async (req: AuthRequest, res) => {
   try {
     const [created] = await db.insert(services).values(parsed.data).returning();
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menambahkan',
       entityType: 'Layanan',
       entityTitle: created.title,
@@ -1080,7 +1400,7 @@ app.post('/api/admin/services', requireAdmin, async (req: AuthRequest, res) => {
   }
 });
 
-app.put('/api/admin/services/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.put('/api/admin/services/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID layanan tidak valid.' });
@@ -1092,6 +1412,7 @@ app.put('/api/admin/services/:id', requireAdmin, async (req: AuthRequest, res) =
     return;
   }
   try {
+    const [before] = await db.select().from(services).where(eq(services.id, id)).limit(1);
     const [updated] = await db
       .update(services)
       .set({ ...parsed.data, updatedAt: new Date() })
@@ -1102,10 +1423,18 @@ app.put('/api/admin/services/:id', requireAdmin, async (req: AuthRequest, res) =
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Mengubah',
       entityType: 'Layanan',
       entityTitle: updated.title,
+      changedData: before
+        ? summarizeChangedFields(
+            before as unknown as Record<string, unknown>,
+            updated as unknown as Record<string, unknown>
+          )
+        : '',
     });
     res.json({ service: updated });
   } catch (error) {
@@ -1114,7 +1443,7 @@ app.put('/api/admin/services/:id', requireAdmin, async (req: AuthRequest, res) =
   }
 });
 
-app.delete('/api/admin/services/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.delete('/api/admin/services/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID layanan tidak valid.' });
@@ -1127,7 +1456,9 @@ app.delete('/api/admin/services/:id', requireAdmin, async (req: AuthRequest, res
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menghapus',
       entityType: 'Layanan',
       entityTitle: deleted.title,
@@ -1140,7 +1471,7 @@ app.delete('/api/admin/services/:id', requireAdmin, async (req: AuthRequest, res
 });
 
 // ---------- ADMIN CLIENTS CRUD ----------
-app.get('/api/admin/clients', requireAdmin, async (_req, res) => {
+app.get('/api/admin/clients', requireAnyAdminMember, async (_req, res) => {
   try {
     await ensureDatabaseSeeded();
     const rows = await db
@@ -1154,7 +1485,7 @@ app.get('/api/admin/clients', requireAdmin, async (_req, res) => {
   }
 });
 
-app.post('/api/admin/clients', requireAdmin, async (req: AuthRequest, res) => {
+app.post('/api/admin/clients', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const parsed = clientSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data klien tidak valid.' });
@@ -1167,7 +1498,9 @@ app.post('/api/admin/clients', requireAdmin, async (req: AuthRequest, res) => {
     };
     const [created] = await db.insert(clients).values(payload).returning();
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menambahkan',
       entityType: 'Klien',
       entityTitle: created.companyName,
@@ -1179,7 +1512,7 @@ app.post('/api/admin/clients', requireAdmin, async (req: AuthRequest, res) => {
   }
 });
 
-app.put('/api/admin/clients/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.put('/api/admin/clients/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID klien tidak valid.' });
@@ -1191,6 +1524,7 @@ app.put('/api/admin/clients/:id', requireAdmin, async (req: AuthRequest, res) =>
     return;
   }
   try {
+    const [before] = await db.select().from(clients).where(eq(clients.id, id)).limit(1);
     const payload = {
       ...parsed.data,
       monogram: parsed.data.monogram || extractMonogram(parsed.data.companyName),
@@ -1206,10 +1540,18 @@ app.put('/api/admin/clients/:id', requireAdmin, async (req: AuthRequest, res) =>
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Mengubah',
       entityType: 'Klien',
       entityTitle: updated.companyName,
+      changedData: before
+        ? summarizeChangedFields(
+            before as unknown as Record<string, unknown>,
+            updated as unknown as Record<string, unknown>
+          )
+        : '',
     });
     res.json({ client: updated });
   } catch (error) {
@@ -1218,7 +1560,7 @@ app.put('/api/admin/clients/:id', requireAdmin, async (req: AuthRequest, res) =>
   }
 });
 
-app.delete('/api/admin/clients/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.delete('/api/admin/clients/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID klien tidak valid.' });
@@ -1231,7 +1573,9 @@ app.delete('/api/admin/clients/:id', requireAdmin, async (req: AuthRequest, res)
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menghapus',
       entityType: 'Klien',
       entityTitle: deleted.companyName,
@@ -1244,7 +1588,7 @@ app.delete('/api/admin/clients/:id', requireAdmin, async (req: AuthRequest, res)
 });
 
 // ---------- ADMIN REVIEWS CRUD ----------
-app.get('/api/admin/reviews', requireAdmin, async (_req, res) => {
+app.get('/api/admin/reviews', requireAnyAdminMember, async (_req, res) => {
   try {
     await ensureDatabaseSeeded();
     const rows = await db
@@ -1258,7 +1602,7 @@ app.get('/api/admin/reviews', requireAdmin, async (_req, res) => {
   }
 });
 
-app.post('/api/admin/reviews', requireAdmin, async (req: AuthRequest, res) => {
+app.post('/api/admin/reviews', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const parsed = reviewSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data ulasan tidak valid.' });
@@ -1271,7 +1615,9 @@ app.post('/api/admin/reviews', requireAdmin, async (req: AuthRequest, res) => {
     };
     const [created] = await db.insert(reviews).values(payload).returning();
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menambahkan',
       entityType: 'Ulasan',
       entityTitle: created.customerName,
@@ -1283,7 +1629,7 @@ app.post('/api/admin/reviews', requireAdmin, async (req: AuthRequest, res) => {
   }
 });
 
-app.put('/api/admin/reviews/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.put('/api/admin/reviews/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID ulasan tidak valid.' });
@@ -1295,6 +1641,7 @@ app.put('/api/admin/reviews/:id', requireAdmin, async (req: AuthRequest, res) =>
     return;
   }
   try {
+    const [before] = await db.select().from(reviews).where(eq(reviews.id, id)).limit(1);
     const payload = {
       ...parsed.data,
       rating: sanitizeRating(parsed.data.rating),
@@ -1310,10 +1657,18 @@ app.put('/api/admin/reviews/:id', requireAdmin, async (req: AuthRequest, res) =>
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Mengubah',
       entityType: 'Ulasan',
       entityTitle: updated.customerName,
+      changedData: before
+        ? summarizeChangedFields(
+            before as unknown as Record<string, unknown>,
+            updated as unknown as Record<string, unknown>
+          )
+        : '',
     });
     res.json({ review: updated });
   } catch (error) {
@@ -1322,7 +1677,7 @@ app.put('/api/admin/reviews/:id', requireAdmin, async (req: AuthRequest, res) =>
   }
 });
 
-app.delete('/api/admin/reviews/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.delete('/api/admin/reviews/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID ulasan tidak valid.' });
@@ -1335,7 +1690,9 @@ app.delete('/api/admin/reviews/:id', requireAdmin, async (req: AuthRequest, res)
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menghapus',
       entityType: 'Ulasan',
       entityTitle: deleted.customerName,
@@ -1348,27 +1705,51 @@ app.delete('/api/admin/reviews/:id', requireAdmin, async (req: AuthRequest, res)
 });
 
 // ---------- ADMIN NEWS CRUD ----------
-app.get('/api/admin/news', requireAdmin, async (_req, res) => {
+app.get('/api/admin/news', requireAnyAdminMember, async (_req, res) => {
   try {
     await ensureDatabaseSeeded();
     const rows = await db
       .select()
       .from(newsArticles)
       .orderBy(desc(newsArticles.publishedAt), desc(newsArticles.id));
-    res.json({ news: rows });
+    res.json({
+      news: rows.map((n) => ({
+        ...n,
+        status: normalizeNewsStatus(n.status),
+      })),
+    });
   } catch (error) {
     console.error('GET /api/admin/news failed:', error);
     res.status(500).json({ error: 'Gagal memuat daftar berita.' });
   }
 });
 
-app.post('/api/admin/news', requireAdmin, async (req: AuthRequest, res) => {
+app.post('/api/admin/news', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const parsed = newsSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data berita tidak valid.' });
     return;
   }
   try {
+    await ensureDatabaseSeeded();
+    const [settingsRow] = await db
+      .select({ editorCanPublishNews: siteSettings.editorCanPublishNews })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+    const editorCanPublish = settingsRow?.editorCanPublishNews ?? true;
+    const requestedStatus = normalizeNewsStatus(parsed.data.status);
+
+    if (
+      requestedStatus === 'published' &&
+      !canPublishNews(req.dbUser!.role, editorCanPublish)
+    ) {
+      res.status(403).json({
+        error: 'Administrator membatasi hak publikasi berita untuk Editor. Simpan berita sebagai Draft.',
+      });
+      return;
+    }
+
     let finalSlug = slugifyTitle(parsed.data.slug || parsed.data.title);
     if (!finalSlug) finalSlug = `berita-${Date.now()}`;
     const existing = await db
@@ -1384,6 +1765,7 @@ app.post('/api/admin/news', requireAdmin, async (req: AuthRequest, res) => {
       .insert(newsArticles)
       .values({
         ...parsed.data,
+        status: requestedStatus,
         slug: finalSlug,
         contentHtml: sanitizeRichTextHtml(parsed.data.contentHtml),
         seoTitle: parsed.data.seoTitle || `${parsed.data.title} | Golden Gemilang Rent Car`,
@@ -1392,19 +1774,22 @@ app.post('/api/admin/news', requireAdmin, async (req: AuthRequest, res) => {
       .returning();
 
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
-      action: 'Menambahkan',
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: resolveNewsActivityAction(null, requestedStatus, true),
       entityType: 'Berita',
       entityTitle: created.title,
+      changedData: JSON.stringify({ status: requestedStatus }),
     });
-    res.status(201).json({ article: created });
+    res.status(201).json({ article: { ...created, status: normalizeNewsStatus(created.status) } });
   } catch (error) {
     console.error('POST /api/admin/news failed:', error);
     res.status(500).json({ error: 'Gagal menyimpan berita.' });
   }
 });
 
-app.put('/api/admin/news/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.put('/api/admin/news/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID berita tidak valid.' });
@@ -1416,6 +1801,34 @@ app.put('/api/admin/news/:id', requireAdmin, async (req: AuthRequest, res) => {
     return;
   }
   try {
+    await ensureDatabaseSeeded();
+    const [before] = await db.select().from(newsArticles).where(eq(newsArticles.id, id)).limit(1);
+    if (!before) {
+      res.status(404).json({ error: 'Berita tidak ditemukan.' });
+      return;
+    }
+
+    const previousStatus = normalizeNewsStatus(before.status);
+    const requestedStatus = normalizeNewsStatus(parsed.data.status);
+
+    const [settingsRow] = await db
+      .select({ editorCanPublishNews: siteSettings.editorCanPublishNews })
+      .from(siteSettings)
+      .where(eq(siteSettings.id, 1))
+      .limit(1);
+    const editorCanPublish = settingsRow?.editorCanPublishNews ?? true;
+
+    if (
+      previousStatus !== 'published' &&
+      requestedStatus === 'published' &&
+      !canPublishNews(req.dbUser!.role, editorCanPublish)
+    ) {
+      res.status(403).json({
+        error: 'Administrator membatasi hak publikasi berita untuk Editor. Simpan berita sebagai Draft.',
+      });
+      return;
+    }
+
     let finalSlug = slugifyTitle(parsed.data.slug || parsed.data.title);
     if (!finalSlug) finalSlug = `berita-${id}`;
     const conflict = await db
@@ -1431,6 +1844,7 @@ app.put('/api/admin/news/:id', requireAdmin, async (req: AuthRequest, res) => {
       .update(newsArticles)
       .set({
         ...parsed.data,
+        status: requestedStatus,
         slug: finalSlug,
         contentHtml: sanitizeRichTextHtml(parsed.data.contentHtml),
         seoTitle: parsed.data.seoTitle || `${parsed.data.title} | Golden Gemilang Rent Car`,
@@ -1440,25 +1854,26 @@ app.put('/api/admin/news/:id', requireAdmin, async (req: AuthRequest, res) => {
       .where(eq(newsArticles.id, id))
       .returning();
 
-    if (!updated) {
-      res.status(404).json({ error: 'Berita tidak ditemukan.' });
-      return;
-    }
-
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
-      action: 'Mengubah',
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: resolveNewsActivityAction(previousStatus, requestedStatus, false),
       entityType: 'Berita',
       entityTitle: updated.title,
+      changedData: summarizeChangedFields(
+        { title: before.title, category: before.category, status: previousStatus },
+        { title: updated.title, category: updated.category, status: requestedStatus }
+      ),
     });
-    res.json({ article: updated });
+    res.json({ article: { ...updated, status: normalizeNewsStatus(updated.status) } });
   } catch (error) {
     console.error('PUT /api/admin/news/:id failed:', error);
     res.status(500).json({ error: 'Gagal memperbarui berita.' });
   }
 });
 
-app.delete('/api/admin/news/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.delete('/api/admin/news/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID berita tidak valid.' });
@@ -1474,7 +1889,9 @@ app.delete('/api/admin/news/:id', requireAdmin, async (req: AuthRequest, res) =>
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menghapus',
       entityType: 'Berita',
       entityTitle: deleted.title,
@@ -1486,8 +1903,8 @@ app.delete('/api/admin/news/:id', requireAdmin, async (req: AuthRequest, res) =>
   }
 });
 
-// ---------- ADMIN GA4 SETTINGS & ANALYTICS ----------
-app.get('/api/admin/ga-settings', requireAdmin, async (_req, res) => {
+// ---------- ADMIN GA4 SETTINGS (Administrator Only) & ANALYTICS (All Admin Members Read-Only) ----------
+app.get('/api/admin/ga-settings', requireAdministrator, async (_req, res) => {
   try {
     await ensureDatabaseSeeded();
     const [row] = await db
@@ -1538,7 +1955,7 @@ app.get('/api/admin/ga-settings', requireAdmin, async (_req, res) => {
   }
 });
 
-app.put('/api/admin/ga-settings', requireAdmin, async (req: AuthRequest, res) => {
+app.put('/api/admin/ga-settings', requireAdministrator, async (req: AuthRequest, res) => {
   const parsed = gaSettingsSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -1561,10 +1978,13 @@ app.put('/api/admin/ga-settings', requireAdmin, async (req: AuthRequest, res) =>
     clearGa4Cache();
 
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
-      action: 'Memperbarui',
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: 'Mengubah konfigurasi',
       entityType: 'Integrasi GA4',
       entityTitle: measurementId || propertyId || 'Konfigurasi dikosongkan',
+      changedData: JSON.stringify({ measurementId, propertyId }),
     });
 
     res.json({
@@ -1579,7 +1999,7 @@ app.put('/api/admin/ga-settings', requireAdmin, async (req: AuthRequest, res) =>
   }
 });
 
-app.get('/api/admin/analytics/overview', requireAdmin, async (req, res) => {
+app.get('/api/admin/analytics/overview', requireAnyAdminMember, async (req, res) => {
   const range = resolveGaDateRange(
     typeof req.query['preset'] === 'string' ? req.query['preset'] : '30d',
     typeof req.query['startDate'] === 'string' ? req.query['startDate'] : undefined,
@@ -1599,7 +2019,7 @@ app.get('/api/admin/analytics/overview', requireAdmin, async (req, res) => {
         emptyGa4Overview(
           range,
           !propertyId
-            ? 'GA4 Property ID belum dikonfigurasi pada menu Pengaturan GA4.'
+            ? 'GA4 Property ID belum dikonfigurasi oleh Administrator.'
             : 'Kredensial service account GA4 (GA4_CLIENT_EMAIL & GA4_PRIVATE_KEY) belum diatur di environment server.'
         )
       );
@@ -1626,7 +2046,7 @@ app.get('/api/admin/analytics/overview', requireAdmin, async (req, res) => {
   }
 });
 
-app.get('/api/admin/analytics/conversions', requireAdmin, async (req, res) => {
+app.get('/api/admin/analytics/conversions', requireAnyAdminMember, async (req, res) => {
   const range = resolveGaDateRange(
     typeof req.query['preset'] === 'string' ? req.query['preset'] : '30d',
     typeof req.query['startDate'] === 'string' ? req.query['startDate'] : undefined,
@@ -1667,7 +2087,7 @@ app.get('/api/admin/analytics/conversions', requireAdmin, async (req, res) => {
   }
 });
 
-app.get('/api/admin/analytics/realtime', requireAdmin, async (_req, res) => {
+app.get('/api/admin/analytics/realtime', requireAnyAdminMember, async (_req, res) => {
   try {
     await ensureDatabaseSeeded();
     const [row] = await db
@@ -1702,7 +2122,7 @@ app.get('/api/admin/analytics/realtime', requireAdmin, async (_req, res) => {
 });
 
 // ---------- ADMIN CONTACT MESSAGES (INBOX) ----------
-app.get('/api/admin/messages', requireAdmin, async (_req, res) => {
+app.get('/api/admin/messages', requireEditorOrAdmin, async (_req, res) => {
   try {
     const rows = await db
       .select()
@@ -1721,7 +2141,7 @@ app.get('/api/admin/messages', requireAdmin, async (_req, res) => {
   }
 });
 
-app.patch('/api/admin/messages/:id/read', requireAdmin, async (req: AuthRequest, res) => {
+app.patch('/api/admin/messages/:id/read', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID pesan tidak valid.' });
@@ -1745,7 +2165,7 @@ app.patch('/api/admin/messages/:id/read', requireAdmin, async (req: AuthRequest,
   }
 });
 
-app.delete('/api/admin/messages/:id', requireAdmin, async (req: AuthRequest, res) => {
+app.delete('/api/admin/messages/:id', requireEditorOrAdmin, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID pesan tidak valid.' });
@@ -1761,7 +2181,9 @@ app.delete('/api/admin/messages/:id', requireAdmin, async (req: AuthRequest, res
       return;
     }
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Menghapus',
       entityType: 'Pesan',
       entityTitle: deleted.senderName,
@@ -1773,7 +2195,7 @@ app.delete('/api/admin/messages/:id', requireAdmin, async (req: AuthRequest, res
   }
 });
 
-// ---------- SUPER ADMIN ACCOUNT & PASSWORD RESET MANAGEMENT ----------
+// ---------- ADMIN MANAGEMENT & PASSWORD RESET REQUESTS (Administrator Only) ----------
 const PROTECTED_OWNER_EMAIL = 'reyhan.lutzow@gmail.com';
 
 function mapAdminUserResponse(u: typeof users.$inferSelect) {
@@ -1784,16 +2206,20 @@ function mapAdminUserResponse(u: typeof users.$inferSelect) {
     username: u.username ?? null,
     hasPassword: Boolean(u.passwordHash),
     name: u.name,
-    role: (u.role === 'super_admin' ? 'super_admin' : u.role === 'admin' ? 'admin' : 'viewer') as
-      | 'super_admin'
-      | 'admin'
-      | 'viewer',
+    role: normalizeRole(u.role) as AppRole,
+    isActive: u.isActive !== false,
     isPending: u.uid.startsWith('pending:'),
+    lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
     createdAt: u.createdAt.toISOString(),
   };
 }
 
-app.get('/api/admin/users', requireAdmin, async (_req, res) => {
+async function countActiveAdministrators(): Promise<number> {
+  const all = await db.select({ role: users.role, isActive: users.isActive }).from(users);
+  return all.filter((u) => normalizeRole(u.role) === 'administrator' && u.isActive !== false).length;
+}
+
+app.get('/api/admin/users', requireAdministrator, async (_req, res) => {
   try {
     const rows = await db
       .select()
@@ -1804,11 +2230,11 @@ app.get('/api/admin/users', requireAdmin, async (_req, res) => {
     });
   } catch (error) {
     console.error('GET /api/admin/users failed:', error);
-    res.status(500).json({ error: 'Gagal memuat daftar akun admin.' });
+    res.status(500).json({ error: 'Gagal memuat daftar akun pengguna.' });
   }
 });
 
-app.post('/api/admin/users', requireSuperAdmin, async (req: AuthRequest, res) => {
+app.post('/api/admin/users', requireAdministrator, async (req: AuthRequest, res) => {
   const parsed = inviteAdminSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data akun tidak valid.' });
@@ -1838,14 +2264,18 @@ app.post('/api/admin/users', requireSuperAdmin, async (req: AuthRequest, res) =>
           passwordHash,
           name: parsed.data.name,
           role: parsed.data.role,
+          isActive: parsed.data.isActive !== false,
         })
         .returning();
 
       await logAdminActivity({
-        actorEmail: req.dbUser!.email,
-        action: 'Mendaftarkan',
-        entityType: 'Admin Username',
-        entityTitle: `@${username}`,
+        userId: req.dbUser!.id,
+        actorName: req.dbUser!.name,
+        actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+        action: 'Menambahkan user',
+        entityType: 'Admin Management',
+        entityTitle: `@${username} (${parsed.data.role})`,
+        changedData: JSON.stringify({ role: parsed.data.role, isActive: created.isActive }),
       });
 
       res.status(201).json({ user: mapAdminUserResponse(created) });
@@ -1855,8 +2285,8 @@ app.post('/api/admin/users', requireSuperAdmin, async (req: AuthRequest, res) =>
     const email = parsed.data.email!.toLowerCase();
     const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
     if (existing.length > 0) {
-      if (existing[0].email.toLowerCase() === PROTECTED_OWNER_EMAIL) {
-        res.status(400).json({ error: 'Akun pemilik utama tidak dapat diubah dari formulir ini.' });
+      if (existing[0].id === req.dbUser!.id && normalizeRole(existing[0].role) !== parsed.data.role) {
+        res.status(400).json({ error: 'Anda tidak dapat mengubah peran akun Anda sendiri.' });
         return;
       }
       const [updated] = await db
@@ -1864,15 +2294,19 @@ app.post('/api/admin/users', requireSuperAdmin, async (req: AuthRequest, res) =>
         .set({
           name: parsed.data.name || existing[0].name,
           role: parsed.data.role,
+          isActive: parsed.data.isActive !== false,
           updatedAt: new Date(),
         })
         .where(eq(users.id, existing[0].id))
         .returning();
       await logAdminActivity({
-        actorEmail: req.dbUser!.email,
-        action: 'Memperbarui',
-        entityType: 'Akun Admin',
+        userId: req.dbUser!.id,
+        actorName: req.dbUser!.name,
+        actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+        action: 'Mengubah user',
+        entityType: 'Admin Management',
         entityTitle: updated.email,
+        changedData: JSON.stringify({ role: updated.role, isActive: updated.isActive }),
       });
       res.json({ user: mapAdminUserResponse(updated) });
       return;
@@ -1885,24 +2319,166 @@ app.post('/api/admin/users', requireSuperAdmin, async (req: AuthRequest, res) =>
         email,
         name: parsed.data.name,
         role: parsed.data.role,
+        isActive: parsed.data.isActive !== false,
       })
       .returning();
 
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
-      action: 'Mendaftarkan',
-      entityType: 'Akun Admin',
-      entityTitle: created.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: 'Menambahkan user',
+      entityType: 'Admin Management',
+      entityTitle: `${created.email} (${created.role})`,
+      changedData: JSON.stringify({ role: created.role, isActive: created.isActive }),
     });
 
     res.status(201).json({ user: mapAdminUserResponse(created) });
   } catch (error) {
     console.error('POST /api/admin/users failed:', error);
-    res.status(500).json({ error: 'Gagal mendaftarkan akun admin.' });
+    res.status(500).json({ error: 'Gagal mendaftarkan akun pengguna.' });
   }
 });
 
-app.patch('/api/admin/users/:id/password', requireSuperAdmin, async (req: AuthRequest, res) => {
+app.put('/api/admin/users/:id', requireAdministrator, async (req: AuthRequest, res) => {
+  const id = parseIdParam(req.params.id);
+  if (!id) {
+    res.status(400).json({ error: 'ID akun tidak valid.' });
+    return;
+  }
+  const parsed = updateAdminUserSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data akun tidak valid.' });
+    return;
+  }
+  try {
+    const [target] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!target) {
+      res.status(404).json({ error: 'Akun tidak ditemukan.' });
+      return;
+    }
+    const currentRole = normalizeRole(target.role);
+    const nextRole = parsed.data.role ?? currentRole;
+    const nextIsActive = parsed.data.isActive ?? target.isActive;
+
+    const ownRoleCheck = canChangeOwnRole(req.dbUser!.id, target.id, currentRole, nextRole);
+    if (!ownRoleCheck.allowed) {
+      res.status(400).json({ error: ownRoleCheck.error });
+      return;
+    }
+
+    const activeAdminCount = await countActiveAdministrators();
+    const lastAdminCheck = canDisableOrDemoteLastAdmin({
+      activeAdminCount,
+      targetCurrentRole: currentRole,
+      targetCurrentIsActive: target.isActive !== false,
+      nextRole,
+      nextIsActive,
+    });
+    if (!lastAdminCheck.allowed) {
+      res.status(400).json({ error: lastAdminCheck.error });
+      return;
+    }
+
+    if (parsed.data.username && parsed.data.username !== target.username) {
+      const clash = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.username, parsed.data.username), ne(users.id, id)))
+        .limit(1);
+      if (clash.length > 0) {
+        res.status(409).json({ error: 'Username sudah digunakan oleh akun lain.' });
+        return;
+      }
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set({
+        name: parsed.data.name ?? target.name,
+        email: parsed.data.email ?? target.email,
+        username: parsed.data.username ?? target.username,
+        role: nextRole,
+        isActive: nextIsActive,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, id))
+      .returning();
+
+    await logAdminActivity({
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: currentRole !== nextRole ? 'Mengubah peran' : 'Mengubah user',
+      entityType: 'Admin Management',
+      entityTitle: updated.username ? `@${updated.username}` : updated.email,
+      changedData: summarizeChangedFields(
+        { name: target.name, email: target.email, username: target.username, role: currentRole, isActive: target.isActive },
+        { name: updated.name, email: updated.email, username: updated.username, role: nextRole, isActive: updated.isActive }
+      ),
+    });
+
+    res.json({ user: mapAdminUserResponse(updated) });
+  } catch (error) {
+    console.error('PUT /api/admin/users/:id failed:', error);
+    res.status(500).json({ error: 'Gagal memperbarui akun pengguna.' });
+  }
+});
+
+app.patch('/api/admin/users/:id/status', requireAdministrator, async (req: AuthRequest, res) => {
+  const id = parseIdParam(req.params.id);
+  if (!id) {
+    res.status(400).json({ error: 'ID akun tidak valid.' });
+    return;
+  }
+  const parsed = statusUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Status akun tidak valid.' });
+    return;
+  }
+  try {
+    const [target] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!target) {
+      res.status(404).json({ error: 'Akun tidak ditemukan.' });
+      return;
+    }
+    if (target.id === req.dbUser!.id && !parsed.data.isActive) {
+      res.status(400).json({ error: 'Anda tidak dapat menonaktifkan akun Anda sendiri.' });
+      return;
+    }
+    const activeAdminCount = await countActiveAdministrators();
+    const lastAdminCheck = canDisableOrDemoteLastAdmin({
+      activeAdminCount,
+      targetCurrentRole: normalizeRole(target.role),
+      targetCurrentIsActive: target.isActive !== false,
+      nextIsActive: parsed.data.isActive,
+    });
+    if (!lastAdminCheck.allowed) {
+      res.status(400).json({ error: lastAdminCheck.error });
+      return;
+    }
+    const [updated] = await db
+      .update(users)
+      .set({ isActive: parsed.data.isActive, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+    await logAdminActivity({
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: parsed.data.isActive ? 'Mengaktifkan user' : 'Menonaktifkan user',
+      entityType: 'Admin Management',
+      entityTitle: updated.username ? `@${updated.username}` : updated.email,
+      changedData: JSON.stringify({ isActive: updated.isActive }),
+    });
+    res.json({ user: mapAdminUserResponse(updated) });
+  } catch (error) {
+    console.error('PATCH /api/admin/users/:id/status failed:', error);
+    res.status(500).json({ error: 'Gagal mengubah status akun.' });
+  }
+});
+
+app.patch('/api/admin/users/:id/password', requireAdministrator, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID akun tidak valid.' });
@@ -1927,9 +2503,11 @@ app.patch('/api/admin/users/:id/password', requireSuperAdmin, async (req: AuthRe
       .returning();
 
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
-      action: 'Mengubah password',
-      entityType: 'Akun Admin',
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: 'Mereset password',
+      entityType: 'Admin Management',
       entityTitle: updated.username ? `@${updated.username}` : updated.email,
     });
 
@@ -1940,7 +2518,7 @@ app.patch('/api/admin/users/:id/password', requireSuperAdmin, async (req: AuthRe
   }
 });
 
-app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req: AuthRequest, res) => {
+app.patch('/api/admin/users/:id/role', requireAdministrator, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID akun tidak valid.' });
@@ -1948,7 +2526,7 @@ app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req: AuthReques
   }
   const parsed = roleUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Peran tidak valid.' });
+    res.status(400).json({ error: 'Peran tidak valid. Pilih Administrator, Editor, atau Viewer.' });
     return;
   }
   try {
@@ -1957,8 +2535,21 @@ app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req: AuthReques
       res.status(404).json({ error: 'Akun tidak ditemukan.' });
       return;
     }
-    if (target.email.toLowerCase() === PROTECTED_OWNER_EMAIL || target.role === 'super_admin') {
-      res.status(400).json({ error: 'Akun Super Admin tidak dapat diubah perannya.' });
+    const currentRole = normalizeRole(target.role);
+    const ownRoleCheck = canChangeOwnRole(req.dbUser!.id, target.id, currentRole, parsed.data.role);
+    if (!ownRoleCheck.allowed) {
+      res.status(400).json({ error: ownRoleCheck.error });
+      return;
+    }
+    const activeAdminCount = await countActiveAdministrators();
+    const lastAdminCheck = canDisableOrDemoteLastAdmin({
+      activeAdminCount,
+      targetCurrentRole: currentRole,
+      targetCurrentIsActive: target.isActive !== false,
+      nextRole: parsed.data.role,
+    });
+    if (!lastAdminCheck.allowed) {
+      res.status(400).json({ error: lastAdminCheck.error });
       return;
     }
     const [updated] = await db
@@ -1967,10 +2558,13 @@ app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req: AuthReques
       .where(eq(users.id, id))
       .returning();
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: 'Mengubah peran',
-      entityType: 'Akun Admin',
+      entityType: 'Admin Management',
       entityTitle: `${updated.username ? `@${updated.username}` : updated.email} (${updated.role})`,
+      changedData: JSON.stringify({ role: { from: currentRole, to: parsed.data.role } }),
     });
     res.json({ user: mapAdminUserResponse(updated) });
   } catch (error) {
@@ -1979,7 +2573,7 @@ app.patch('/api/admin/users/:id/role', requireSuperAdmin, async (req: AuthReques
   }
 });
 
-app.delete('/api/admin/users/:id', requireSuperAdmin, async (req: AuthRequest, res) => {
+app.delete('/api/admin/users/:id', requireAdministrator, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID akun tidak valid.' });
@@ -1991,19 +2585,28 @@ app.delete('/api/admin/users/:id', requireSuperAdmin, async (req: AuthRequest, r
       res.status(404).json({ error: 'Akun tidak ditemukan.' });
       return;
     }
-    if (target.email.toLowerCase() === PROTECTED_OWNER_EMAIL || target.role === 'super_admin') {
-      res.status(400).json({ error: 'Akun Super Admin tidak dapat dihapus.' });
-      return;
-    }
     if (target.id === req.dbUser!.id) {
       res.status(400).json({ error: 'Anda tidak dapat menghapus akun yang sedang digunakan.' });
       return;
     }
+    const activeAdminCount = await countActiveAdministrators();
+    const lastAdminCheck = canDisableOrDemoteLastAdmin({
+      activeAdminCount,
+      targetCurrentRole: normalizeRole(target.role),
+      targetCurrentIsActive: target.isActive !== false,
+      isDelete: true,
+    });
+    if (!lastAdminCheck.allowed) {
+      res.status(400).json({ error: lastAdminCheck.error });
+      return;
+    }
     const [deleted] = await db.delete(users).where(eq(users.id, id)).returning();
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
-      action: 'Menghapus',
-      entityType: 'Akun Admin',
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
+      action: 'Menghapus user',
+      entityType: 'Admin Management',
       entityTitle: deleted.username ? `@${deleted.username}` : deleted.email,
     });
     res.json({ deleted: true });
@@ -2013,8 +2616,8 @@ app.delete('/api/admin/users/:id', requireSuperAdmin, async (req: AuthRequest, r
   }
 });
 
-// ---------- SUPER ADMIN PASSWORD RESET REQUESTS ----------
-app.get('/api/admin/password-resets', requireSuperAdmin, async (_req, res) => {
+// ---------- PASSWORD RESET REQUESTS (Administrator Only) ----------
+app.get('/api/admin/password-resets', requireAdministrator, async (_req, res) => {
   try {
     const rows = await db
       .select()
@@ -2039,7 +2642,7 @@ app.get('/api/admin/password-resets', requireSuperAdmin, async (_req, res) => {
   }
 });
 
-app.post('/api/admin/password-resets/:id/resolve', requireSuperAdmin, async (req: AuthRequest, res) => {
+app.post('/api/admin/password-resets/:id/resolve', requireAdministrator, async (req: AuthRequest, res) => {
   const id = parseIdParam(req.params.id);
   if (!id) {
     res.status(400).json({ error: 'ID permintaan tidak valid.' });
@@ -2079,16 +2682,18 @@ app.post('/api/admin/password-resets/:id/resolve', requireSuperAdmin, async (req
       .update(passwordResetRequests)
       .set({
         status: nextStatus,
-        resolvedBy: req.dbUser!.email,
+        resolvedBy: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
         resolvedAt: new Date(),
       })
       .where(eq(passwordResetRequests.id, id))
       .returning();
 
     await logAdminActivity({
-      actorEmail: req.dbUser!.email,
+      userId: req.dbUser!.id,
+      actorName: req.dbUser!.name,
+      actorEmail: req.dbUser!.username ? `@${req.dbUser!.username}` : req.dbUser!.email,
       action: nextStatus === 'resolved' ? 'Mereset password' : 'Menolak reset password',
-      entityType: 'Akun Admin',
+      entityType: 'Admin Management',
       entityTitle: requestRow.identifier,
     });
 

@@ -57,6 +57,14 @@ function GGAgentEmblem({ className = 'w-6 h-6' }: { className?: string }) {
 
 export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
   const { lang, t } = useLanguage();
+  const assistantName = (settings.aiAssistantName || '').trim() || 'GG Agent';
+  const customWelcome = (settings.aiWelcomeMessage || '').trim();
+  const defaultWelcome =
+    customWelcome ||
+    (lang === 'en'
+      ? `Hello, welcome to ${settings.brandName}. I am ${assistantName}. How can I assist you with our fleet options or car rental services?`
+      : `Halo, selamat datang di ${settings.brandName}. Saya ${assistantName}. Ada yang bisa saya bantu seputar pilihan armada atau layanan sewa mobil kami?`);
+
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -65,10 +73,7 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
       id: 'welcome',
       role: 'assistant',
       time: nowTimeLabel(lang),
-      text:
-        lang === 'en'
-          ? `Hello, welcome to ${settings.brandName}. I am GG Agent. How can I assist you with our fleet options or car rental services?`
-          : `Halo, selamat datang di ${settings.brandName}. Saya GG Agent. Ada yang bisa saya bantu seputar pilihan armada atau layanan sewa mobil kami?`,
+      text: defaultWelcome,
     },
   ]);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -77,18 +82,10 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
   useEffect(() => {
     setMessages((prev) =>
       prev.length === 1 && prev[0].id === 'welcome'
-        ? [
-            {
-              ...prev[0],
-              text:
-                lang === 'en'
-                  ? `Hello, welcome to ${settings.brandName}. I am GG Agent. How can I assist you with our fleet options or car rental services?`
-                  : `Halo, selamat datang di ${settings.brandName}. Saya GG Agent. Ada yang bisa saya bantu seputar pilihan armada atau layanan sewa mobil kami?`,
-            },
-          ]
+        ? [{ ...prev[0], text: defaultWelcome }]
         : prev
     );
-  }, [lang, settings.brandName]);
+  }, [defaultWelcome]);
 
   const starterPrompts = lang === 'en' ? STARTER_PROMPTS_EN : STARTER_PROMPTS_ID;
 
@@ -164,8 +161,8 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
             err instanceof Error
               ? err.message
               : t(
-                  'Maaf, terjadi kendala saat menghubungi GG Agent. Silakan hubungi tim kami via WhatsApp.',
-                  'Sorry, there was an issue reaching GG Agent. Please contact our team via WhatsApp.'
+                  `Maaf, terjadi kendala saat menghubungi ${assistantName}. Silakan hubungi tim kami via WhatsApp.`,
+                  `Sorry, there was an issue reaching ${assistantName}. Please contact our team via WhatsApp.`
                 ),
         },
       ]);
@@ -174,11 +171,15 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
     }
   };
 
+  if (settings.aiChatEnabled === false) {
+    return null;
+  }
+
   return (
     <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end">
       {open && (
         <section
-          aria-label="GG Agent"
+          aria-label={assistantName}
           className="animate-chat-pop mb-3 w-[calc(100vw-2.5rem)] max-w-[390px] h-[590px] max-h-[82vh] bg-[#FFFFFF] rounded-2xl border border-[#E5E7EB] shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Elevated Executive Header */}
@@ -193,7 +194,7 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
               </div>
               <div className="min-w-0">
                 <h2 className="font-display font-bold text-sm text-white truncate">
-                  GG Agent
+                  {assistantName}
                 </h2>
                 <p className="text-[11px] text-neutral-300 truncate">
                   {t('Online · Layanan Armada & Konsultasi', 'Online · Fleet & Rental Consultation')}
@@ -203,7 +204,7 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label={t('Tutup GG Agent', 'Close GG Agent')}
+              aria-label={t(`Tutup ${assistantName}`, `Close ${assistantName}`)}
               className="w-8 h-8 rounded-lg text-neutral-300 hover:text-white hover:bg-white/10 inline-flex items-center justify-center transition-colors shrink-0"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -309,14 +310,14 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
             className="p-3 bg-[#FFFFFF] border-t border-[#E5E7EB] flex items-center gap-2"
           >
             <label htmlFor="gg-agent-input" className="sr-only">
-              {t('Tulis pertanyaan untuk GG Agent', 'Write a question for GG Agent')}
+              {t(`Tulis pertanyaan untuk ${assistantName}`, `Write a question for ${assistantName}`)}
             </label>
             <input
               id="gg-agent-input"
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={t('Tulis pesan untuk GG Agent...', 'Write a message for GG Agent...')}
+              placeholder={t(`Tulis pesan untuk ${assistantName}...`, `Write a message for ${assistantName}...`)}
               className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] bg-[#F3F4F6] focus:bg-[#FFFFFF] text-sm text-[#252525] placeholder:text-[#777777]/70 focus:outline-none focus:border-[#252525] transition-colors"
               disabled={sending}
             />
@@ -346,7 +347,7 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
                 {t('Butuh bantuan?', 'Need help?')}
               </p>
               <p className="text-xs font-semibold text-[#D71920] flex items-center gap-1 leading-tight mt-0.5">
-                {t('Tanya GG Agent', 'Ask GG Agent')}
+                {t(`Tanya ${assistantName}`, `Ask ${assistantName}`)}
                 <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
               </p>
             </div>
@@ -357,7 +358,7 @@ export function GoldenAiChat({ settings }: { settings: SiteSettingsDTO }) {
           type="button"
           onClick={() => setOpen((prev) => !prev)}
           aria-expanded={open}
-          aria-label={open ? t('Tutup GG Agent', 'Close GG Agent') : t('Buka GG Agent', 'Open GG Agent')}
+          aria-label={open ? t(`Tutup ${assistantName}`, `Close ${assistantName}`) : t(`Buka ${assistantName}`, `Open ${assistantName}`)}
           className="relative w-14 h-14 rounded-full bg-[#D71920] hover:bg-[#B8141A] text-white shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D71920] focus-visible:ring-offset-2"
         >
           {open ? (

@@ -29,28 +29,29 @@ describe('adminAuth password hashing', () => {
 
 describe('adminAuth session token signing', () => {
   it('creates and verifies valid HMAC-SHA256 session tokens', () => {
-    const token = createAdminSessionToken({
+    const { token, expiresAt } = createAdminSessionToken({
       userId: 42,
       uid: 'local:testuser',
       username: 'testuser',
       email: 'testuser@local.goldengemilang',
-      role: 'admin',
+      role: 'editor',
     });
     assert.ok(token.startsWith('gg.'));
+    assert.ok(expiresAt > Date.now());
     const decoded = verifyAdminSessionToken(token);
     assert.ok(decoded);
     assert.equal(decoded.userId, 42);
     assert.equal(decoded.username, 'testuser');
-    assert.equal(decoded.role, 'admin');
+    assert.equal(decoded.role, 'editor');
   });
 
   it('rejects tampered tokens and malformed values', () => {
-    const token = createAdminSessionToken({
+    const { token } = createAdminSessionToken({
       userId: 7,
       uid: 'local:ops',
       username: 'ops',
       email: 'ops@local.goldengemilang',
-      role: 'admin',
+      role: 'editor',
     });
     const parts = token.split('.');
     const tamperedSig = `${parts[0]}.${parts[1]}.${parts[2]}x`;
@@ -62,7 +63,7 @@ describe('adminAuth session token signing', () => {
         uid: 'local:hacker',
         username: 'hacker',
         email: 'h@x',
-        role: 'super_admin',
+        role: 'administrator',
         exp: Date.now() + 60_000,
       }),
       'utf8'

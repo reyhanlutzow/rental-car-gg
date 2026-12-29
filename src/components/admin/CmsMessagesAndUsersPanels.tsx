@@ -3,11 +3,14 @@ import {
   CheckCircle2,
   Clock,
   Crown,
+  History,
   Inbox,
   KeyRound,
   Loader2,
   Mail,
   MailOpen,
+  Pencil,
+  Power,
   Shield,
   ShieldCheck,
   Trash2,
@@ -16,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { authFetch } from '../../lib/firebase';
+import { getRoleLabel, isAdministrator, normalizeRole, type AppRole } from '../../lib/rbac';
 import type {
   AdminUserDTO,
   ContactMessageDTO,
@@ -89,7 +93,7 @@ export function MessagesAdminPanel({
           </p>
           {typeof emailNotificationConfigured === 'boolean' && (
             <p className="mt-1.5 text-xs font-medium text-[#777777]">
-              Notifikasi email otomatis ke Super Admin:{' '}
+              Notifikasi email otomatis ke Administrator:{' '}
               <span
                 className={
                   emailNotificationConfigured ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'
@@ -225,14 +229,15 @@ export function MessagesAdminPanel({
   );
 }
 
-const PROTECTED_OWNER_EMAIL = 'reyhan.lutzow@gmail.com';
 
 interface AdminUsersPanelProps {
   items: AdminUserDTO[];
   resetRequests: PasswordResetRequestDTO[];
   currentUserRole: string;
   currentUserEmail: string;
+  currentUserId?: number;
   onReload: () => Promise<void>;
+  onViewUserLogs?: (userId: number) => void;
   notify: (msg: string, isError?: boolean) => void;
 }
 
@@ -241,22 +246,33 @@ export function AdminUsersPanel({
   resetRequests,
   currentUserRole,
   currentUserEmail,
+  currentUserId,
   onReload,
+  onViewUserLogs,
   notify,
 }: AdminUsersPanelProps) {
-  const isSuperAdmin = currentUserRole === 'super_admin';
+  const isAdmin = isAdministrator(currentUserRole);
 
   const [authMethod, setAuthMethod] = useState<'password' | 'google'>('password');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'admin' | 'viewer'>('admin');
+  const [role, setRole] = useState<AppRole>('editor');
   const [submitting, setSubmitting] = useState(false);
 
   const [busyId, setBusyId] = useState<number | null>(null);
   const [resettingUserId, setResettingUserId] = useState<number | null>(null);
   const [directNewPassword, setDirectNewPassword] = useState('');
+
+  const [editingUser, setEditingUser] = useState<{
+    id: number;
+    name: string;
+    email: string;
+    username: string;
+    role: AppRole;
+    isActive: boolean;
+  } | null>(null);
 
   // Pending reset request inline new password map
   const [resetPasswords, setResetPasswords] = useState<Record<number, string>>({});
@@ -297,12 +313,12 @@ export function AdminUsersPanel({
       setEmail('');
       setUsername('');
       setPassword('');
-      setRole('admin');
+      setRole('editor');
       await onReload();
       notify(
         authMethod === 'password'
-          ? `Akun admin @${json.user.username} berhasil dibuat. Bagikan username & password kepada staf terkait.`
-          : `Akun Google ${json.user.email} berhasil didaftarkan.`
+          ? `Akun ${getRoleLabel(role)} @${json.user.username} berhasil dibuat. Bagikan username & password kepada staf terkait.`
+          : `Akun Google ${json.user.email} (${getRoleLabel(role)}) berhasil didaftarkan.`
       );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal mendaftarkan akun.', true);
@@ -335,20 +351,54 @@ export function AdminUsersPanel({
     }
   };
 
-  const handleToggleRole = async (account: AdminUserDTO) => {
-    const nextRole = account.role === 'admin' ? 'viewer' : 'admin';
-    setBusyId(account.id);
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setBusyId(editingUser.id);
     try {
-      const res = await authFetch(`/api/admin/users/${account.id}/role`, {
-        method: 'PATCH',
-        body: JSON.stringify({ role: nextRole }),
+      const res = await authFetch(`/api/admin/users/${editingUser.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: editingUser.name.trim(),
+          email: editingUser.email.trim().toLowerCase() || undefined,
+          username: editingUser.username.trim().toLowerCase() || undefined,
+          role: editingUser.role,
+          isActive: editingUser.isActive,
+        }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal mengubah peran akun.');
+      if (!res.ok) throw new Error(json.error || 'Gagal memperbarui akun pengguna.');
+      setEditingUser(null);
       await onReload();
-      notify(`Peran akun diubah menjadi ${nextRole === 'admin' ? 'Admin' : 'Viewer'}.`);
+      notify('Data pengguna berhasil diperbarui.');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal mengubah peran.', true);
+      notify(err instanceof Error ? err.message : 'Gagal memperbarui pengguna.', true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleStatus = async (account: AdminUserDTO) => {
+    const nextIsActive = !account.isActive;
+    const label = account.username ? `@${account.username}` : account.email;
+    if (
+      !nextIsActive &&
+      !window.confirm(`Nonaktifkan akun "${label}"? Pengguna tidak dapat login hingga diaktifkan kembali.`)
+    ) {
+      return;
+    }
+    setBusyId(account.id);
+    try {
+      const res = await authFetch(`/api/admin/users/${account.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: nextIsActive }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Gagal mengubah status akun.');
+      await onReload();
+      notify(nextIsActive ? `Akun ${label} diaktifkan.` : `Akun ${label} dinonaktifkan.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengubah status akun.', true);
     } finally {
       setBusyId(null);
     }
@@ -405,15 +455,15 @@ export function AdminUsersPanel({
 
   return (
     <div className="space-y-6">
-      {!isSuperAdmin && (
+      {!isAdmin && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
-          Pengelolaan akun admin dan permintaan reset password hanya dapat dilakukan oleh{' '}
-          <strong>Super Admin</strong>. Anda dapat melihat daftar akun secara baca-saja.
+          Pengelolaan akun pengguna, peran, dan permintaan reset password hanya dapat dilakukan oleh{' '}
+          <strong>Administrator</strong>.
         </div>
       )}
 
-      {/* Pending Password Reset Requests (Super Admin only) */}
-      {isSuperAdmin && pendingResets.length > 0 && (
+      {/* Pending Password Reset Requests (Administrator only) */}
+      {isAdmin && pendingResets.length > 0 && (
         <div className="bg-white rounded-xl border border-[#D71920]/40 ring-1 ring-[#D71920]/10 overflow-hidden shadow-xs">
           <div className="px-5 py-4 bg-[#D71920]/5 border-b border-[#D71920]/20 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
@@ -423,7 +473,7 @@ export function AdminUsersPanel({
                   Permintaan Reset Password ({pendingResets.length})
                 </h2>
                 <p className="text-xs text-[#777777]">
-                  Tetapkan password baru untuk admin yang mengajukan lupa password.
+                  Tetapkan password baru untuk pengguna yang mengajukan lupa password.
                 </p>
               </div>
             </div>
@@ -491,8 +541,8 @@ export function AdminUsersPanel({
         </div>
       )}
 
-      {/* Register new Admin Account (Super Admin only) */}
-      {isSuperAdmin && (
+      {/* Register new User Account (Administrator only) */}
+      {isAdmin && (
         <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-5">
             <div className="flex items-start gap-3">
@@ -501,10 +551,10 @@ export function AdminUsersPanel({
               </div>
               <div>
                 <h2 className="font-display font-bold text-lg text-[#252525]">
-                  Daftarkan Akun Admin Baru
+                  Tambah Pengguna Dashboard
                 </h2>
                 <p className="mt-1 text-sm text-[#777777]">
-                  Buat akun admin biasa dengan <strong>Username & Password</strong> (tanpa email), atau daftarkan email Google.
+                  Daftarkan pengguna dengan peran <strong>Administrator</strong>, <strong>Editor</strong>, atau <strong>Viewer</strong>.
                 </p>
               </div>
             </div>
@@ -606,10 +656,14 @@ export function AdminUsersPanel({
               <select
                 id="admin-invite-role"
                 value={role}
-                onChange={(e) => setRole(e.target.value === 'viewer' ? 'viewer' : 'admin')}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRole(val === 'administrator' || val === 'viewer' ? val : 'editor');
+                }}
                 className="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-sm text-[#252525] bg-white focus:outline-none focus:ring-2 focus:ring-[#D71920]/30 focus:border-[#D71920]"
               >
-                <option value="admin">Admin Biasa</option>
+                <option value="administrator">Administrator</option>
+                <option value="editor">Editor</option>
                 <option value="viewer">Viewer</option>
               </select>
             </div>
@@ -632,6 +686,105 @@ export function AdminUsersPanel({
         </div>
       )}
 
+      {/* Inline Edit User Modal/Card */}
+      {isAdmin && editingUser && (
+        <form
+          onSubmit={handleSaveEdit}
+          className="bg-white rounded-xl border border-[#D71920]/40 p-5 sm:p-6 space-y-4 shadow-xs"
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h3 className="font-display font-bold text-base text-[#252525]">
+              Edit Pengguna: {editingUser.name}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setEditingUser(null)}
+              className="text-xs font-semibold text-[#777777] hover:text-[#252525]"
+            >
+              Batal
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#252525] mb-1">Nama Lengkap</label>
+              <input
+                type="text"
+                required
+                value={editingUser.name}
+                onChange={(e) => setEditingUser({ ...editingUser, name: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#252525] mb-1">Username</label>
+              <input
+                type="text"
+                value={editingUser.username}
+                onChange={(e) => setEditingUser({ ...editingUser, username: e.target.value })}
+                placeholder="(Opsional)"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#252525] mb-1">Email</label>
+              <input
+                type="email"
+                value={editingUser.email}
+                onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#252525] mb-1">Peran</label>
+              <select
+                value={editingUser.role}
+                disabled={currentUserId === editingUser.id}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditingUser({
+                    ...editingUser,
+                    role: val === 'administrator' || val === 'viewer' ? val : 'editor',
+                  });
+                }}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm disabled:bg-slate-100 disabled:text-[#777777]"
+              >
+                <option value="administrator">Administrator</option>
+                <option value="editor">Editor</option>
+                <option value="viewer">Viewer</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 text-sm text-[#252525] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editingUser.isActive}
+                disabled={currentUserId === editingUser.id}
+                onChange={(e) => setEditingUser({ ...editingUser, isActive: e.target.checked })}
+                className="w-4 h-4 accent-[#D71920]"
+              />
+              Akun Aktif
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={busyId === editingUser.id}
+                className="px-4 py-2 rounded-lg bg-[#D71920] hover:bg-[#B8141A] text-white text-xs font-semibold disabled:opacity-60"
+              >
+                {busyId === editingUser.id ? 'Menyimpan...' : 'Simpan Perubahan'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-[#252525]"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
       {/* Account List Table */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
@@ -644,26 +797,26 @@ export function AdminUsersPanel({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="w-full text-left border-collapse text-sm min-w-[820px]">
             <thead>
               <tr className="bg-[#F3F4F6] border-b border-slate-200 text-xs font-semibold text-[#777777]">
-                <th className="py-3 px-5">Nama & Kredensial</th>
-                <th className="py-3 px-5">Peran</th>
-                <th className="py-3 px-5">Metode</th>
-                <th className="py-3 px-5">Status</th>
-                {isSuperAdmin && <th className="py-3 px-5 text-right">Aksi</th>}
+                <th className="py-3 px-4">Nama & Kredensial</th>
+                <th className="py-3 px-4">Peran</th>
+                <th className="py-3 px-4">Login Terakhir</th>
+                <th className="py-3 px-4">Status</th>
+                {isAdmin && <th className="py-3 px-4 text-right">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {items.map((account) => {
-                const isOwner =
-                  account.email.toLowerCase() === PROTECTED_OWNER_EMAIL ||
-                  account.role === 'super_admin';
-                const isSelf = account.email.toLowerCase() === currentUserEmail.toLowerCase();
+                const normalizedRole = normalizeRole(account.role);
+                const isSelf =
+                  (currentUserId !== undefined && account.id === currentUserId) ||
+                  account.email.toLowerCase() === currentUserEmail.toLowerCase();
 
                 return (
                   <tr key={account.id} className="hover:bg-[#F3F4F6]/40 transition-colors">
-                    <td className="py-3.5 px-5">
+                    <td className="py-3.5 px-4">
                       <p className="font-display font-semibold text-[#252525]">
                         {account.name}
                         {isSelf && (
@@ -675,17 +828,20 @@ export function AdminUsersPanel({
                       <p className="text-xs text-[#777777]">
                         {account.username ? `@${account.username}` : account.email}
                       </p>
+                      <p className="text-[11px] text-[#777777]">
+                        {account.hasPassword || account.username ? 'Username & Password' : 'Google Email'}
+                      </p>
                     </td>
-                    <td className="py-3.5 px-5">
-                      {account.role === 'super_admin' ? (
+                    <td className="py-3.5 px-4">
+                      {normalizedRole === 'administrator' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#252525] text-white">
                           <Crown className="w-3.5 h-3.5 text-[#D71920]" aria-hidden="true" />
-                          Super Admin
+                          Administrator
                         </span>
-                      ) : account.role === 'admin' ? (
+                      ) : normalizedRole === 'editor' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#D71920]/10 text-[#D71920]">
                           <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                          Admin
+                          Editor
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#F3F4F6] text-[#777777]">
@@ -694,11 +850,24 @@ export function AdminUsersPanel({
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-5 text-xs text-[#777777]">
-                      {account.hasPassword || account.username ? 'Username & Password' : 'Google Email'}
+                    <td className="py-3.5 px-4 text-xs text-[#777777] whitespace-nowrap tabular-nums">
+                      {account.lastLoginAt
+                        ? new Date(account.lastLoginAt).toLocaleString('id-ID', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : 'Belum pernah'}
                     </td>
-                    <td className="py-3.5 px-5">
-                      {account.isPending ? (
+                    <td className="py-3.5 px-4">
+                      {!account.isActive ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 px-2.5 py-1 rounded-md">
+                          <XCircle className="w-3 h-3" aria-hidden="true" />
+                          Nonaktif
+                        </span>
+                      ) : account.isPending ? (
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
                           <Clock className="w-3 h-3" aria-hidden="true" />
                           Menunggu Login
@@ -710,11 +879,9 @@ export function AdminUsersPanel({
                         </span>
                       )}
                     </td>
-                    {isSuperAdmin && (
-                      <td className="py-3.5 px-5 text-right">
-                        {isOwner ? (
-                          <span className="text-xs text-[#777777]">Dilindungi</span>
-                        ) : resettingUserId === account.id ? (
+                    {isAdmin && (
+                      <td className="py-3.5 px-4 text-right">
+                        {resettingUserId === account.id ? (
                           <div className="inline-flex items-center gap-1.5 justify-end">
                             <input
                               type="text"
@@ -743,38 +910,74 @@ export function AdminUsersPanel({
                             </button>
                           </div>
                         ) : (
-                          <div className="inline-flex items-center gap-1.5">
-                            {account.username && (
+                          <div className="inline-flex items-center gap-1.5 justify-end flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingUser({
+                                  id: account.id,
+                                  name: account.name,
+                                  email: account.email,
+                                  username: account.username || '',
+                                  role: normalizedRole,
+                                  isActive: account.isActive !== false,
+                                })
+                              }
+                              title="Edit Pengguna"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F3F4F6] text-xs font-semibold text-[#252525]"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResettingUserId(account.id);
+                                setDirectNewPassword('');
+                              }}
+                              title="Reset Password"
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F3F4F6] text-xs font-semibold text-[#252525]"
+                            >
+                              <KeyRound className="w-3.5 h-3.5 text-[#D71920]" />
+                              Reset
+                            </button>
+                            {onViewUserLogs && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setResettingUserId(account.id);
-                                  setDirectNewPassword('');
-                                }}
-                                title="Ganti Password"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F3F4F6] text-xs font-semibold text-[#252525]"
+                                onClick={() => onViewUserLogs(account.id)}
+                                title="Lihat Activity Log"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F3F4F6] text-xs font-semibold text-[#252525]"
                               >
-                                <KeyRound className="w-3.5 h-3.5 text-[#D71920]" />
-                                Password
+                                <History className="w-3.5 h-3.5 text-[#777777]" />
+                                Log
                               </button>
                             )}
-                            <button
-                              type="button"
-                              disabled={busyId === account.id}
-                              onClick={() => handleToggleRole(account)}
-                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F3F4F6] text-xs font-semibold text-[#252525] disabled:opacity-60"
-                            >
-                              {account.role === 'admin' ? 'Jadikan Viewer' : 'Jadikan Admin'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyId === account.id}
-                              onClick={() => handleDelete(account)}
-                              aria-label={`Hapus akun ${account.username || account.email}`}
-                              className="p-1.5 rounded-lg border border-slate-200 text-red-600 hover:bg-red-50 disabled:opacity-60"
-                            >
-                              <Trash2 className="w-4 h-4" aria-hidden="true" />
-                            </button>
+                            {!isSelf && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busyId === account.id}
+                                  onClick={() => handleToggleStatus(account)}
+                                  title={account.isActive ? 'Nonaktifkan Akun' : 'Aktifkan Akun'}
+                                  className={`p-1.5 rounded-lg border border-slate-200 disabled:opacity-60 ${
+                                    account.isActive
+                                      ? 'text-amber-700 hover:bg-amber-50'
+                                      : 'text-emerald-700 hover:bg-emerald-50'
+                                  }`}
+                                >
+                                  <Power className="w-4 h-4" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === account.id}
+                                  onClick={() => handleDelete(account)}
+                                  aria-label={`Hapus akun ${account.username || account.email}`}
+                                  className="p-1.5 rounded-lg border border-slate-200 text-red-600 hover:bg-red-50 disabled:opacity-60"
+                                >
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         )}
                       </td>

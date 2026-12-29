@@ -13,6 +13,7 @@ import { NewsDetailPage } from './components/site/NewsDetailPage';
 import { GoldenAiChat } from './components/site/GoldenAiChat';
 import { CmsAdminLogin, type AdminUserInfo } from './components/admin/CmsAdminLogin';
 import { CmsAdminDashboard } from './components/admin/CmsAdminDashboard';
+import { isValidAppRole, normalizeRole } from './lib/rbac';
 import { ADMIN_LOGIN_VISUAL, BRAND_LOGO_FALLBACK } from './utils/assets';
 
 type ActiveRoute =
@@ -53,6 +54,9 @@ export default function App() {
   const [siteError, setSiteError] = useState('');
 
   const [adminUser, setAdminUser] = useState<AdminUserInfo | null>(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
+  const [editorCanPublishNews, setEditorCanPublishNews] = useState(true);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
@@ -139,16 +143,26 @@ export default function App() {
         const res = await authFetch('/api/auth/me');
         if (!res.ok) {
           setAdminUser(null);
+          setSessionExpiresAt(null);
+          if (res.status === 401 && window.location.pathname.startsWith('/admin/dashboard')) {
+            setSessionExpiredNotice(true);
+          }
           return;
         }
         const data = await res.json();
-        if (data.user?.role === 'admin' || data.user?.role === 'super_admin') {
-          setAdminUser(data.user);
+        const role = normalizeRole(data.user?.role);
+        if (data.user && isValidAppRole(role)) {
+          setAdminUser({ ...data.user, role });
+          setSessionExpiresAt(typeof data.sessionExpiresAt === 'number' ? data.sessionExpiresAt : null);
+          setEditorCanPublishNews(data.editorCanPublishNews !== false);
+          setSessionExpiredNotice(false);
         } else {
           setAdminUser(null);
+          setSessionExpiresAt(null);
         }
       } catch {
         setAdminUser(null);
+        setSessionExpiresAt(null);
       } finally {
         setAuthChecked(true);
       }
@@ -186,8 +200,18 @@ export default function App() {
       content = (
         <CmsAdminDashboard
           user={adminUser}
+          sessionExpiresAt={sessionExpiresAt}
+          editorCanPublishNews={editorCanPublishNews}
           onLoggedOut={() => {
             setAdminUser(null);
+            setSessionExpiresAt(null);
+            setSessionExpiredNotice(false);
+            navigate('/admin/login', true);
+          }}
+          onSessionExpired={() => {
+            setAdminUser(null);
+            setSessionExpiresAt(null);
+            setSessionExpiredNotice(true);
             navigate('/admin/login', true);
           }}
           onOpenPublicSite={() => navigate('/')}
@@ -200,8 +224,12 @@ export default function App() {
           brandName={siteData?.settings.brandName || 'Golden Gemilang Rent Car'}
           logoUrl={siteData?.settings.logoUrl || BRAND_LOGO_FALLBACK}
           heroImageUrl={ADMIN_LOGIN_VISUAL}
-          onLoginSuccess={(user) => {
+          sessionExpiredNotice={sessionExpiredNotice}
+          onLoginSuccess={(user, meta) => {
             setAdminUser(user);
+            setSessionExpiresAt(meta?.sessionExpiresAt ?? null);
+            setEditorCanPublishNews(meta?.editorCanPublishNews !== false);
+            setSessionExpiredNotice(false);
             navigate('/admin/dashboard', true);
           }}
           onBackHome={() => navigate('/')}

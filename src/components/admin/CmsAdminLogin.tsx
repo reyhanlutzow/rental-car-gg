@@ -20,19 +20,28 @@ import { ADMIN_LOGIN_VISUAL } from '../../utils/assets';
 import { LanguageSwitchButton, useLanguage } from '../../i18n/LanguageContext';
 import { SmartImage } from '../site/SmartImage';
 
+import { isValidAppRole, normalizeRole, type AppRole } from '../../lib/rbac';
+
 export interface AdminUserInfo {
+  id?: number;
   uid: string;
   email: string;
   username?: string | null;
   name: string;
-  role: string;
+  role: AppRole;
+}
+
+export interface AdminLoginMeta {
+  sessionExpiresAt?: number | null;
+  editorCanPublishNews?: boolean;
 }
 
 interface CmsAdminLoginProps {
   brandName: string;
   logoUrl: string;
   heroImageUrl: string;
-  onLoginSuccess: (user: AdminUserInfo) => void;
+  sessionExpiredNotice?: boolean;
+  onLoginSuccess: (user: AdminUserInfo, meta?: AdminLoginMeta) => void;
   onBackHome: () => void;
 }
 
@@ -42,11 +51,12 @@ export function CmsAdminLogin({
   brandName,
   logoUrl,
   heroImageUrl,
+  sessionExpiredNotice = false,
   onLoginSuccess,
   onBackHome,
 }: CmsAdminLoginProps) {
   const { t } = useLanguage();
-  const [mode, setMode] = useState<LoginMode>('google');
+  const [mode, setMode] = useState<LoginMode>('password');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -73,16 +83,23 @@ export function CmsAdminLogin({
       if (!res.ok) {
         throw new Error(data.error || t('Gagal memverifikasi akun.', 'Failed to verify account.'));
       }
-      if (data.user.role !== 'admin' && data.user.role !== 'super_admin') {
+      const normalizedRole = normalizeRole(data.user?.role);
+      if (!isValidAppRole(normalizedRole)) {
         await logOut();
         throw new Error(
           t(
-            'Akun Google Anda tidak memiliki izin akses Administrator untuk dashboard ini.',
-            'Your Google account does not have Administrator access for this dashboard.'
+            'Akun Google Anda tidak memiliki izin akses dashboard ini.',
+            'Your Google account does not have access to this dashboard.'
           )
         );
       }
-      onLoginSuccess(data.user);
+      onLoginSuccess(
+        { ...data.user, role: normalizedRole },
+        {
+          sessionExpiresAt: typeof data.sessionExpiresAt === 'number' ? data.sessionExpiresAt : null,
+          editorCanPublishNews: data.editorCanPublishNews !== false,
+        }
+      );
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === 'auth/popup-closed-by-user') {
@@ -125,7 +142,14 @@ export function CmsAdminLogin({
         throw new Error(data.error || t('Username atau password tidak valid.', 'Invalid username or password.'));
       }
       setCustomAdminToken(data.token);
-      onLoginSuccess(data.user);
+      const normalizedRole = normalizeRole(data.user?.role);
+      onLoginSuccess(
+        { ...data.user, role: normalizedRole },
+        {
+          sessionExpiresAt: typeof data.sessionExpiresAt === 'number' ? data.sessionExpiresAt : null,
+          editorCanPublishNews: data.editorCanPublishNews !== false,
+        }
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -162,8 +186,8 @@ export function CmsAdminLogin({
       setSuccessMsg(
         data.message ||
           t(
-            'Permintaan reset password sudah dikirim ke Super Admin.',
-            'Your password reset request has been sent to the Super Admin.'
+            'Permintaan reset password sudah dikirim ke Administrator.',
+            'Your password reset request has been sent to the Administrator.'
           )
       );
       setResetIdentifier('');
@@ -256,32 +280,29 @@ export function CmsAdminLogin({
           <p className="mt-2.5 text-sm text-[#777777] leading-relaxed">
             {mode === 'forgot'
               ? t(
-                  'Kirimkan permintaan reset password Anda kepada Super Admin. Super Admin akan menetapkan password baru untuk akun Anda.',
-                  'Send a password reset request to the Super Admin. The Super Admin will set a new password for your account.'
+                  'Kirimkan permintaan reset password Anda kepada Administrator. Administrator akan menetapkan password baru untuk akun Anda.',
+                  'Send a password reset request to the Administrator. The Administrator will set a new password for your account.'
                 )
               : t(
-                  `Pilih metode login untuk mengelola konten ${brandName}.`,
-                  `Choose a sign-in method to manage ${brandName} content.`
+                  `Masuk menggunakan username dan password atau akun Google terdaftar untuk mengelola ${brandName}.`,
+                  `Sign in with your username and password or registered Google account to manage ${brandName}.`
                 )}
           </p>
 
+          {sessionExpiredNotice && !error && (
+            <div
+              role="alert"
+              className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+              {t(
+                'Sesi Anda telah berakhir. Silakan login kembali.',
+                'Your session has expired. Please sign in again.'
+              )}
+            </div>
+          )}
+
           {mode !== 'forgot' && (
             <div className="mt-6 grid grid-cols-2 rounded-xl border border-[#E5E7EB] bg-[#F3F4F6] p-1 gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('google');
-                  setError('');
-                  setSuccessMsg('');
-                }}
-                className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
-                  mode === 'google'
-                    ? 'bg-white text-[#252525] shadow-xs'
-                    : 'text-[#777777] hover:text-[#252525]'
-                }`}
-              >
-                {t('Akun Google (Super Admin)', 'Google Account')}
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -296,6 +317,21 @@ export function CmsAdminLogin({
                 }`}
               >
                 {t('Username & Password', 'Username & Password')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('google');
+                  setError('');
+                  setSuccessMsg('');
+                }}
+                className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
+                  mode === 'google'
+                    ? 'bg-white text-[#252525] shadow-xs'
+                    : 'text-[#777777] hover:text-[#252525]'
+                }`}
+              >
+                {t('Akun Google', 'Google Account')}
               </button>
             </div>
           )}
@@ -338,8 +374,8 @@ export function CmsAdminLogin({
               </button>
               <p className="mt-4 text-xs text-[#777777] leading-relaxed">
                 {t(
-                  'Digunakan oleh Super Admin dan staf yang terdaftar melalui email Google.',
-                  'Used by the Super Admin and staff registered with a Google email.'
+                  'Digunakan oleh Administrator, Editor, atau Viewer yang terdaftar melalui email Google.',
+                  'Used by Administrators, Editors, or Viewers registered with a Google email.'
                 )}
               </p>
             </div>
@@ -461,7 +497,7 @@ export function CmsAdminLogin({
                   htmlFor="reset-note"
                   className="block text-xs font-semibold text-[#252525] mb-1.5"
                 >
-                  {t('Catatan untuk Super Admin (Opsional)', 'Note for Super Admin (Optional)')}
+                  {t('Catatan untuk Administrator (Opsional)', 'Note for Administrator (Optional)')}
                 </label>
                 <textarea
                   id="reset-note"
@@ -482,7 +518,7 @@ export function CmsAdminLogin({
                 className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#D71920] hover:bg-[#B8141A] disabled:opacity-60 text-white font-display font-semibold text-sm shadow-xs transition-colors"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                {t('Kirim ke Super Admin', 'Send to Super Admin')}
+                {t('Kirim ke Administrator', 'Send to Administrator')}
               </button>
 
               <button
@@ -501,8 +537,8 @@ export function CmsAdminLogin({
 
           <p className="mt-6 text-xs text-[#777777] leading-relaxed">
             {t(
-              'Akses dashboard dilindungi autentikasi terverifikasi dan kontrol peran (Super Admin & Admin) pada server.',
-              'Dashboard access is protected by verified server-side authentication and role-based access control.'
+              'Akses dashboard dilindungi autentikasi terverifikasi dan kontrol peran (Administrator, Editor, Viewer) pada server.',
+              'Dashboard access is protected by verified server-side authentication and role-based access control (Administrator, Editor, Viewer).'
             )}
           </p>
         </div>
